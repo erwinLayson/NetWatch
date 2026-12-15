@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Search } from 'lucide-react';
+import { Download, Radar, RefreshCw, Search } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse, type NetworkDevice, type RouterCapabilities } from '@netwatch/shared';
 import { api } from '../../lib/api';
+import { getConnectionMode } from '../../lib/connectionMode';
 import { saveTextFileWithDialog } from '../../lib/desktop';
 import { serializeDevicesToCsv } from '../../lib/exportDevices';
 import { readOfflineCache, writeOfflineCache } from '../../lib/offlineCache';
@@ -27,9 +28,11 @@ export function ConnectedDevicesPage() {
   const [filter, setFilter] = useState<DeviceFilter>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [scanningLan, setScanningLan] = useState(false);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedDevice, setSelectedDevice] = useState<NetworkDevice | null>(null);
+  const isStandalone = getConnectionMode() === 'standalone';
 
   const fetchDevices = useCallback(async () => {
     setLoading(true);
@@ -119,13 +122,37 @@ export function ConnectedDevicesPage() {
     setSelectedDevice(updated);
   };
 
+  const handleScanLanNow = async () => {
+    setScanningLan(true);
+    setError(null);
+    try {
+      await api.post('/router/discover');
+      await fetchDevices();
+    } catch {
+      setError('Unable to trigger LAN discovery scan.');
+    } finally {
+      setScanningLan(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Connected Devices"
         description="Search and manage devices discovered on your local network by MAC identity, IP address, and availability."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isStandalone ? (
+              <button
+                type="button"
+                disabled={scanningLan}
+                onClick={() => void handleScanLanNow()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
+              >
+                <Radar className={`h-3.5 w-3.5 ${scanningLan ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {scanningLan ? 'Scanning LAN...' : 'Scan LAN Now'}
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={filteredDevices.length === 0}
@@ -140,7 +167,7 @@ export function ConnectedDevicesPage() {
               }
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export CSV
             </button>
             <button
@@ -148,7 +175,7 @@ export function ConnectedDevicesPage() {
               onClick={() => void fetchDevices()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Refresh
             </button>
           </div>
@@ -210,7 +237,9 @@ export function ConnectedDevicesPage() {
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {devices.length === 0
-              ? 'Ensure the Windows monitoring agent is running on your local WiFi network.'
+              ? isStandalone
+                ? 'Tap Scan LAN Now to discover devices on your current WiFi subnet.'
+                : 'Ensure the Windows monitoring agent is running on your local WiFi network.'
               : 'Try clearing your search query or switching device filters.'}
           </p>
         </div>

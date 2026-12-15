@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Moon, Sun, Wifi } from 'lucide-react';
+import { ArrowRight, Moon, Smartphone, Server, Sun, Wifi } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useDesktopMenu } from '../../hooks/useDesktopMenu';
+import {
+  getConnectionModeConfig,
+  setConnectionModeConfig,
+  type NetwatchConnectionMode,
+} from '../../lib/connectionMode';
 import {
   detectLocalNetworkInterfaces,
   selectPrimaryNetworkInterface,
@@ -48,6 +53,26 @@ export function WifiDiscoveryPage() {
 
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [connectionMode, setConnectionMode] = useState<NetwatchConnectionMode>(
+    () => getConnectionModeConfig().mode
+  );
+
+  const handleToggleStandaloneMode = () => {
+    const current = getConnectionModeConfig();
+    const nextMode: NetwatchConnectionMode =
+      current.mode === 'standalone' ? 'remote' : 'standalone';
+    setConnectionModeConfig({ ...current, mode: nextMode });
+    setConnectionMode(nextMode);
+    if (routerIpInput.trim()) {
+      void runRouterDiscovery({
+        ipAddress: routerIpInput.trim(),
+        ssid: selectedNetwork?.ssid ?? savedConnection?.ssid ?? null,
+        subnetCidr: primaryInterface?.subnetCidr ?? savedConnection?.subnetCidr ?? null,
+        interfaceName: primaryInterface?.name ?? null,
+        isConnectedWifiGateway: Boolean(selectedNetwork?.isConnected ?? true),
+      });
+    }
+  };
 
   const savedConnection = useMemo(() => loadSavedWorkspaceConnection(), []);
 
@@ -220,12 +245,12 @@ export function WifiDiscoveryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
+    <div className="min-h-screen supports-[min-height:100dvh]:min-h-dvh bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <header className="safe-top-bar border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900">
-              <Wifi className="h-4 w-4" />
+              <Wifi className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
               <h1 className="text-sm font-semibold tracking-tight">NetWatch</h1>
@@ -235,7 +260,25 @@ export function WifiDiscoveryPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleStandaloneMode}
+              title="Toggle between Standalone On-Device mode and Remote/Desktop Server mode"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {connectionMode === 'standalone' ? (
+                <>
+                  <Smartphone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Standalone</span>
+                </>
+              ) : (
+                <>
+                  <Server className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                  <span>Server Mode</span>
+                </>
+              )}
+            </button>
             {savedConnection ? (
               <button
                 type="button"
@@ -243,7 +286,7 @@ export function WifiDiscoveryPage() {
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Open Dashboard ({savedConnection.ssid || savedConnection.ipAddress})
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             ) : null}
             <button
@@ -252,7 +295,11 @@ export function WifiDiscoveryPage() {
               aria-label="Toggle color theme"
               className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>

@@ -1,5 +1,10 @@
-import { Lock, LockOpen, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
+import { Lock, LockOpen, RefreshCw, Search, ShieldCheck, Settings2, Wifi, WifiOff } from 'lucide-react';
 import { StatusBadge } from '../../../components/StatusBadge';
+import {
+  isTauriMobile,
+  openMobileWifiSettings,
+  requestMobileWifiPermissions,
+} from '../../../lib/desktop';
 import {
   classifySignalQuality,
   formatWifiBandAndChannel,
@@ -27,8 +32,10 @@ export function WifiNetworkList({
   onSelectNetwork,
   onRefreshScan,
 }: WifiNetworkListProps) {
+  const mobileMode = isTauriMobile();
+
   const statusBanner = (() => {
-    if (!scanResult || scanResult.status === 'ok') return null;
+    if (!scanResult || (scanResult.status === 'ok' && !scanResult.errorMessage)) return null;
 
     const isWarning =
       scanResult.status === 'permission_denied' || scanResult.status === 'radio_off';
@@ -42,7 +49,31 @@ export function WifiNetworkList({
             : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
         }`}
       >
-        {scanResult.errorMessage}
+        <p>{scanResult.errorMessage}</p>
+        {mobileMode && isWarning ? (
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {scanResult.status === 'permission_denied' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void requestMobileWifiPermissions().then(() => onRefreshScan());
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Grant Wi-Fi &amp; Location Access
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void openMobileWifiSettings()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Open Wi-Fi Settings
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   })();
@@ -88,9 +119,19 @@ export function WifiNetworkList({
 
         {isSelectedDisconnected ? (
           <div className="mb-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
-            Nearby network selected (<span className="font-medium">{selectedNetwork.ssid}</span>). This
-            computer is not currently associated with it; NetWatch does not automatically switch your
-            Windows WiFi connection.
+            Nearby network selected (<span className="font-medium">{selectedNetwork.ssid}</span>). This{' '}
+            {mobileMode
+              ? 'device is not currently associated with it; NetWatch does not automatically switch your mobile WiFi connection.'
+              : 'computer is not currently associated with it; NetWatch does not automatically switch your Windows WiFi connection.'}
+            {mobileMode ? (
+              <button
+                type="button"
+                onClick={() => void openMobileWifiSettings()}
+                className="ml-2 font-medium underline hover:no-underline"
+              >
+                Open Wi-Fi Settings
+              </button>
+            ) : null}
           </div>
         ) : null}
 

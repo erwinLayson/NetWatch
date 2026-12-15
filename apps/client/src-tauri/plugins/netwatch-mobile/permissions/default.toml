@@ -1,0 +1,12 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = "Default permissions for NetWatch native mobile WiFi, network interface, traffic, and export helpers."
+permissions = [
+  "allow-scan-wifi-networks",
+  "allow-detect-local-network-interfaces",
+  "allow-get-device-traffic-counters",
+  "allow-check-wifi-permissions",
+  "allow-request-wifi-permissions",
+  "allow-open-wifi-settings",
+  "allow-share-or-save-export",
+]

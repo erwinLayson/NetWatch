@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Activity, RefreshCw } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse } from '@netwatch/shared';
 import { api } from '../../lib/api';
+import { getConnectionMode } from '../../lib/connectionMode';
 import { useSocket } from '../../contexts/SocketContext';
+import { runStandaloneMonitoringCycle } from '../../standalone/lanEngine';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
@@ -34,7 +36,9 @@ export function NetworkMonitoringPage() {
   const [rangeMinutes, setRangeMinutes] = useState(60);
   const [data, setData] = useState<MonitoringHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [probingNow, setProbingNow] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isStandalone = getConnectionMode() === 'standalone';
 
   const fetchMetrics = useCallback(
     async (silent = false) => {
@@ -99,12 +103,28 @@ export function NetworkMonitoringPage() {
                 </button>
               ))}
             </div>
+            {isStandalone ? (
+              <button
+                type="button"
+                disabled={probingNow}
+                onClick={() => {
+                  setProbingNow(true);
+                  void runStandaloneMonitoringCycle()
+                    .then(() => fetchMetrics(false))
+                    .finally(() => setProbingNow(false));
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
+              >
+                <Activity className={`h-3.5 w-3.5 ${probingNow ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                {probingNow ? 'Probing...' : 'Probe Targets'}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void fetchMetrics()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Refresh
             </button>
           </div>
@@ -134,7 +154,9 @@ export function NetworkMonitoringPage() {
             No connectivity metrics recorded in this time window
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Start the Windows monitoring agent to begin measuring gateway and external latency.
+            {isStandalone
+              ? 'Tap Probe Targets to measure local gateway and internet latency directly from this device.'
+              : 'Start the Windows monitoring agent to begin measuring gateway and external latency.'}
           </p>
         </div>
       ) : data ? (
@@ -142,7 +164,12 @@ export function NetworkMonitoringPage() {
           <MonitoringSummaryCards gateway={data.gateway} external={data.external} />
           <LatencyHistoryChart series={data.series} />
 
-          <section className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <section
+            tabIndex={0}
+            role="region"
+            aria-label="Monitored targets latest probe"
+            className="responsive-table-wrapper rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+          >
             <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Monitored Targets (Latest Probe)
@@ -163,23 +190,36 @@ export function NetworkMonitoringPage() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {latestByTarget.map((row) => (
                   <tr key={`${row.targetType}:${row.target}`}>
-                    <td className="px-4 py-2.5 font-mono text-xs font-medium">{row.target}</td>
-                    <td className="px-4 py-2.5 text-xs capitalize text-slate-600 dark:text-slate-400">
+                    <th scope="row" className="px-4 py-2.5 font-mono text-xs font-medium">
+                      {row.target}
+                    </th>
+                    <td
+                      data-label="Scope"
+                      className="px-4 py-2.5 text-xs capitalize text-slate-600 dark:text-slate-400"
+                    >
                       {row.targetType.replace('_', ' ')}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td data-label="Status" className="px-4 py-2.5">
                       <StatusBadge variant={row.isReachable ? 'online' : 'offline'}>
                         {row.isReachable ? 'Reachable' : 'Unreachable'}
                       </StatusBadge>
                     </td>
-                    <td className="px-4 py-2.5 text-xs">
+                    <td data-label="Latency" className="px-4 py-2.5 text-xs">
                       {row.latencyMs !== null ? `${row.latencyMs} ms` : '—'}
                     </td>
-                    <td className="px-4 py-2.5 text-xs">{row.packetLossPercent}%</td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    <td data-label="Packet Loss" className="px-4 py-2.5 text-xs">
+                      {row.packetLossPercent}%
+                    </td>
+                    <td
+                      data-label="Source"
+                      className="px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400"
+                    >
                       {row.measurementSource}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                    <td
+                      data-label="Measured At"
+                      className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400"
+                    >
                       {new Date(row.measuredAt).toLocaleString()}
                     </td>
                   </tr>

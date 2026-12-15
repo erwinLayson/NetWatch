@@ -11,6 +11,7 @@ import {
   type NetworkConfigValue,
 } from './components/NetworkRouterSettingsForm';
 import { AgentBackupSection, type AgentInstanceRow } from './components/AgentBackupSection';
+import { RuntimeModeSettingsCard } from './components/RuntimeModeSettingsCard';
 
 export function SettingsPage() {
   const [monitoring, setMonitoring] = useState<MonitoringSettingsValue | null>(null);
@@ -49,8 +50,10 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Configure your monitored LAN, router adapter, polling intervals, agent tokens, and SQLite backups."
+        description="Configure runtime mode, monitored LAN, router adapter, polling intervals, and backups."
       />
+
+      <RuntimeModeSettingsCard onModeChanged={() => void loadSettings()} />
 
       {error ? (
         <div
@@ -85,6 +88,7 @@ export function SettingsPage() {
                 prev.map((a) => (a.id === id ? { ...a, isRevoked: true, status: 'offline' } : a))
               )
             }
+            onBackupRestored={() => void loadSettings()}
           />
         </>
       )}

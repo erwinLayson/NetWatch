@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.netwatch.mobile",
+  "bundle": {
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}

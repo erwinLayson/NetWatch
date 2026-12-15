@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:3001 http://localhost:3001 ws://127.0.0.1:3001 ws://localhost:3001; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self'; connect-src 'self' http: https: ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
   },
   "bundle": {
@@ -30,7 +30,7 @@
     "targets": ["nsis", "msi"],
     "publisher": "NetWatch",
     "shortDescription": "Local WiFi Network Monitoring and Management System",
-    "longDescription": "Monitor WiFi connectivity, discover LAN devices, track latency and packet loss, and manage supported routers from a native desktop application.",
+    "longDescription": "Monitor WiFi connectivity, discover LAN devices, track latency and packet loss, and manage supported routers from a standalone desktop or mobile application.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

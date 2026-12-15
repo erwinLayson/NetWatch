@@ -1,11 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ApiResponse } from '@netwatch/shared';
 import { api } from '../lib/api';
-import { isTauriDesktop } from '../lib/desktop';
+import { isTauriRuntime } from '../lib/desktop';
 import type { LocalNetworkInterface, WifiNetwork } from '../types/wifi.types';
 
 export async function detectLocalNetworkInterfaces(): Promise<LocalNetworkInterface[]> {
-  if (isTauriDesktop()) {
+  if (isTauriRuntime()) {
     return invoke<LocalNetworkInterface[]>('detect_local_network_interfaces');
   }
 

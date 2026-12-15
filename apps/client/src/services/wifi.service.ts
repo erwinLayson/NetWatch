@@ -1,11 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ApiResponse } from '@netwatch/shared';
 import { api } from '../lib/api';
-import { isTauriDesktop } from '../lib/desktop';
+import { isTauriRuntime } from '../lib/desktop';
 import type { WifiScanResult } from '../types/wifi.types';
 
 export async function scanWifiNetworks(refresh = true): Promise<WifiScanResult> {
-  if (isTauriDesktop()) {
+  if (isTauriRuntime()) {
     return invoke<WifiScanResult>('scan_wifi_networks', { refresh });
   }
 
@@ -16,7 +16,7 @@ export async function scanWifiNetworks(refresh = true): Promise<WifiScanResult> 
     return {
       status: 'unsupported_environment',
       errorMessage:
-        'Native WiFi adapter scanning runs inside the NetWatch Desktop application (or via the local Windows backend when running in browser dev mode).',
+        'Native WiFi adapter scanning runs inside the NetWatch Desktop or Mobile application (or via a connected NetWatch backend).',
       scannedAt: new Date().toISOString(),
       source: 'web_fallback',
       interfaces: [],

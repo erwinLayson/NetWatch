@@ -10,7 +10,7 @@ interface SidebarNavProps {
 }
 
 export function SidebarNav({ onNavigate }: SidebarNavProps) {
-  const { isConnected } = useSocket();
+  const { isConnected, mode } = useSocket();
   const { theme, toggleTheme } = useTheme();
   const activeConnection = loadSavedWorkspaceConnection();
 
@@ -18,12 +18,12 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-200 px-4 dark:border-slate-800">
         <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900">
-          <Wifi className="h-4 w-4" />
+          <Wifi className="h-4 w-4" aria-hidden="true" />
         </div>
         <div>
           <span className="text-sm font-semibold tracking-tight">NetWatch</span>
           <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-            LAN &amp; WiFi Monitor
+            {mode === 'standalone' ? 'Standalone Mobile / LAN' : 'LAN & WiFi Monitor'}
           </span>
         </div>
       </div>
@@ -43,7 +43,7 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
               }`
             }
           >
-            <Icon className="h-4 w-4 shrink-0" />
+            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{label}</span>
           </NavLink>
         ))}
@@ -54,7 +54,13 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
           <span
             className={`h-2 w-2 rounded-full ${isConnected ? 'bg-emerald-500' : 'bg-slate-400'}`}
           />
-          <span>{isConnected ? 'Live updates connected' : 'Live updates reconnecting'}</span>
+          <span>
+            {mode === 'standalone'
+              ? 'Standalone engine active'
+              : isConnected
+                ? 'Live updates connected'
+                : 'Live updates reconnecting'}
+          </span>
         </div>
         <div className="mb-2 flex items-center justify-between px-2">
           <div className="min-w-0">
@@ -71,7 +77,11 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
             aria-label="Toggle color theme"
             className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
 
@@ -80,7 +90,7 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
           onClick={onNavigate}
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
-          <ArrowLeftRight className="h-3.5 w-3.5" />
+          <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
           Switch WiFi / Router
         </NavLink>
       </div>

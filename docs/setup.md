@@ -2,9 +2,10 @@
 
 ## Prerequisites
 
-- **OS**: Windows 10 / Windows 11
+- **OS**: Windows 10 / Windows 11 (or macOS for iOS builds)
 - **Node.js**: `>= 20.0.0` (verified on `v24.18.0`)
 - **pnpm**: `>= 9.0.0` (verified on `v11.17.0`)
+- **Mobile Builds (Android)**: JDK 21, Android SDK (`platforms;android-35` / `android-36`, `build-tools;36.0.0`), Android NDK (`27.2.12479018`), and Rust targets (`aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux-android`, `x86_64-linux-android`).
 
 ## Environment Variables
 
@@ -35,13 +36,35 @@ Copy `.env.example` to `.env` in the repository root:
 | `NETWATCH_HEARTBEAT_INTERVAL_SEC` | Agent heartbeat interval (seconds) | `15` |
 | `NETWATCH_EXTERNAL_TARGETS` | Comma-separated external connectivity targets | `1.1.1.1,8.8.8.8` |
 
+## Standalone Mobile App (Tauri v2 Android & iOS)
+
+NetWatch runs standalone on mobile devices with no external PC server required (while also allowing an optional switch to a Remote NetWatch Server in **Settings**):
+
+1. **Initialize Android project**:
+   ```powershell
+   pnpm mobile:android:init
+   ```
+2. **Build Android APK**:
+   ```powershell
+   pnpm mobile:android:build
+   ```
+3. **Run on Android emulator / USB device**:
+   ```powershell
+   pnpm mobile:android:dev
+   ```
+4. **iOS (macOS + Xcode only)**:
+   ```sh
+   pnpm mobile:ios:init
+   pnpm mobile:ios:build
+   ```
+
 ## Database Initialization, Backup, and Recovery
 
 - Generate migrations (when editing Drizzle schema): `pnpm db:generate`
 - Apply migrations: `pnpm db:migrate`
 - Seed default admin, router, network config, and monitoring settings: `pnpm db:seed`
-- Manual backup: Click **Create SQLite Backup Now** on the Settings page (`POST /api/v1/settings/backup`). Automated backups run daily at `02:30` into `database/backups/` (retaining the latest 7 files).
-- Recovery: Stop the server, replace `database/netwatch.db` (and remove stale `-wal`/`-shm` files if restoring an offline snapshot) with the desired file from `database/backups/`, and restart the server.
+- Manual backup (Server mode): Click **Create SQLite Backup Now** on the Settings page (`POST /api/v1/settings/backup`). Automated backups run daily at `02:30` into `database/backups/` (retaining the latest 7 files).
+- Manual backup / restore (Standalone mode): Use **Export Backup JSON** and **Restore Backup JSON** in **Settings** (uses native Share / Save dialog on Android).
 
 ## Production Build & Windows Startup Integration
 
@@ -66,4 +89,5 @@ Copy `.env.example` to `.env` in the repository root:
 
 - **`EPERM` or build script warnings on Windows**: Ensure `pnpm install` runs with native module builds allowed (`pnpm-workspace.yaml` configures `allowBuilds` for `bcrypt`, `better-sqlite3`, and `esbuild`).
 - **Agent reports no active interface**: Check `NETWATCH_INTERFACE_NAME` or confirm your physical WiFi/Ethernet interface is `up` with a valid non-APIPA IPv4 address.
+- **Android WiFi scanning shows permission warning**: Grant Location (`ACCESS_FINE_LOCATION`) and Nearby Wi-Fi Devices (`NEARBY_WIFI_DEVICES`), and ensure Android Location Services are turned on.
 - **Server & Client dev ports**: Backend defaults to `3001` and Vite dev server proxies `/api` and `/socket.io` from `5173` to `3001`.

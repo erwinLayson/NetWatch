@@ -1,15 +1,19 @@
 use serde::Serialize;
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
-#[cfg(target_os = "windows")]
+#[cfg(desktop)]
+use std::path::PathBuf;
+#[cfg(desktop)]
+use std::process::{Command, Stdio};
+
+#[cfg(all(desktop, target_os = "windows"))]
 use std::os::windows::process::CommandExt;
 
-#[cfg(target_os = "windows")]
+#[cfg(all(desktop, target_os = "windows"))]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const DEFAULT_API_PORT: u16 = 3001;
@@ -32,12 +36,15 @@ pub struct DesktopRuntimeInfo {
 }
 
 fn is_port_open(port: u16) -> bool {
+    if cfg!(mobile) {
+        return false;
+    }
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(350)).is_ok()
 }
 
+#[cfg(desktop)]
 fn locate_workspace_root() -> Option<PathBuf> {
-    // In `tauri dev`, current_dir is typically `apps/client/src-tauri` or `apps/client`
     if let Ok(cwd) = std::env::current_dir() {
         for ancestor in cwd.ancestors() {
             if ancestor.join("pnpm-workspace.yaml").is_file() {
@@ -55,6 +62,7 @@ fn locate_workspace_root() -> Option<PathBuf> {
     None
 }
 
+#[cfg(desktop)]
 fn spawn_hidden_node(entry: &PathBuf, cwd: &PathBuf, db_path: &PathBuf) -> Result<Child, String> {
     let mut cmd = Command::new("node");
     cmd.arg(entry)
@@ -80,6 +88,7 @@ fn is_child_alive(slot: &Mutex<Option<Child>>) -> bool {
     false
 }
 
+#[cfg(desktop)]
 pub fn ensure_local_services_started<R: Runtime>(
     app: &AppHandle<R>,
     state: &DesktopServiceState,
@@ -118,6 +127,14 @@ pub fn ensure_local_services_started<R: Runtime>(
     }
 
     Ok(true)
+}
+
+#[cfg(not(desktop))]
+pub fn ensure_local_services_started<R: Runtime>(
+    _app: &AppHandle<R>,
+    _state: &DesktopServiceState,
+) -> Result<bool, String> {
+    Ok(false)
 }
 
 pub fn shutdown_managed_children(state: &DesktopServiceState) {

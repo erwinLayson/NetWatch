@@ -23,7 +23,12 @@ function mapStatusVariant(status: NetworkDevice['status']) {
 
 export function DeviceTable({ devices, onSelectDevice, onToggleTrust }: DeviceTableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="Discovered network devices"
+      className="responsive-table-wrapper rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+    >
       <table className="w-full border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
@@ -47,7 +52,7 @@ export function DeviceTable({ devices, onSelectDevice, onToggleTrust }: DeviceTa
                 key={device.id}
                 className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
               >
-                <td className="px-4 py-3">
+                <th scope="row" className="px-4 py-3 font-normal">
                   <div className="font-medium text-slate-900 dark:text-slate-100">
                     {displayName}
                   </div>
@@ -56,25 +61,37 @@ export function DeviceTable({ devices, onSelectDevice, onToggleTrust }: DeviceTa
                       {device.hostname}
                     </div>
                   ) : null}
-                </td>
-                <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                </th>
+                <td
+                  data-label="IP Address"
+                  className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300"
+                >
                   {device.currentIp ?? '—'}
                 </td>
-                <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-400">
+                <td
+                  data-label="MAC Address"
+                  className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-400"
+                >
                   {device.macAddress ?? 'Unavailable'}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
+                <td
+                  data-label="Manufacturer"
+                  className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400"
+                >
                   {device.manufacturer ?? 'Unknown'}
                 </td>
-                <td className="px-4 py-3 text-xs capitalize text-slate-600 dark:text-slate-400">
+                <td
+                  data-label="Type"
+                  className="px-4 py-3 text-xs capitalize text-slate-600 dark:text-slate-400"
+                >
                   {device.deviceType}
                 </td>
-                <td className="px-4 py-3">
+                <td data-label="Status" className="px-4 py-3">
                   <StatusBadge variant={mapStatusVariant(device.status)}>
                     {device.status}
                   </StatusBadge>
                 </td>
-                <td className="px-4 py-3">
+                <td data-label="Trust" className="px-4 py-3">
                   <button
                     type="button"
                     onClick={() => onToggleTrust(device)}
@@ -87,25 +104,28 @@ export function DeviceTable({ devices, onSelectDevice, onToggleTrust }: DeviceTa
                   >
                     {device.isTrusted ? (
                       <>
-                        <ShieldCheck className="h-3.5 w-3.5" /> Trusted
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Trusted
                       </>
                     ) : (
                       <>
-                        <ShieldAlert className="h-3.5 w-3.5" /> Unknown
+                        <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" /> Unknown
                       </>
                     )}
                   </button>
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                <td
+                  data-label="Last Seen"
+                  className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400"
+                >
                   {new Date(device.lastSeenAt).toLocaleString()}
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td data-label="Actions" className="px-4 py-3 text-right">
                   <button
                     type="button"
                     onClick={() => onSelectDevice(device)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
-                    <Eye className="h-3.5 w-3.5" />
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                     Details
                   </button>
                 </td>

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-detect-local-network-interfaces"
+description = "Enables the detect_local_network_interfaces command without any pre-configured scope."
+commands.allow = ["detect_local_network_interfaces"]
+
+[[permission]]
+identifier = "deny-detect-local-network-interfaces"
+description = "Denies the detect_local_network_interfaces command without any pre-configured scope."
+commands.deny = ["detect_local_network_interfaces"]

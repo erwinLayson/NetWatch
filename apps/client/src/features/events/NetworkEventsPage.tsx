@@ -131,7 +131,12 @@ export function NetworkEventsPage() {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Network events log"
+          className="responsive-table-wrapper rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+        >
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
@@ -144,10 +149,10 @@ export function NetworkEventsPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {events.map((ev) => (
                 <tr key={ev.id}>
-                  <td className="px-4 py-2.5">
+                  <th scope="row" className="px-4 py-2.5 font-normal">
                     <StatusBadge variant={mapSeverity(ev.severity)}>{ev.severity}</StatusBadge>
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </th>
+                  <td data-label="Event" className="px-4 py-2.5">
                     <p className="text-xs font-medium text-slate-900 dark:text-slate-100">
                       {ev.title}
                     </p>
@@ -157,10 +162,16 @@ export function NetworkEventsPage() {
                       </p>
                     ) : null}
                   </td>
-                  <td className="px-4 py-2.5 text-xs capitalize text-slate-600 dark:text-slate-400">
+                  <td
+                    data-label="Type"
+                    className="px-4 py-2.5 text-xs capitalize text-slate-600 dark:text-slate-400"
+                  >
                     {ev.eventType.replace(/_/g, ' ')}
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                  <td
+                    data-label="Timestamp"
+                    className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400"
+                  >
                     {new Date(ev.createdAt).toLocaleString()}
                   </td>
                 </tr>

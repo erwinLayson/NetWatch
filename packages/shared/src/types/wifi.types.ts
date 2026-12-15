@@ -45,7 +45,7 @@ export interface WifiScanResult {
   status: WifiScanStatus;
   errorMessage: string | null;
   scannedAt: string;
-  source: 'windows_wlan_api' | 'web_fallback';
+  source: 'windows_wlan_api' | 'android_wifi_manager' | 'ios_captive_network' | 'web_fallback';
   interfaces: WifiInterfaceInfo[];
   networks: WifiNetwork[];
   connectedNetwork: WifiNetwork | null;

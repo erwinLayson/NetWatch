@@ -1,4 +1,7 @@
+import { parseRouterBannerHint } from '@netwatch/shared';
 import { checkTcpPort } from './network.utils.js';
+
+export { parseRouterBannerHint };
 
 export interface RouterHttpInspection {
   httpAdminReachable: boolean;
@@ -6,23 +9,6 @@ export interface RouterHttpInspection {
   latencyMs: number | null;
   detectedBanner: string | null;
   detectedModelHint: string | null;
-}
-
-export function parseRouterBannerHint(
-  serverHeader: string | null,
-  htmlBody: string | null
-): { detectedBanner: string | null; detectedModelHint: string | null } {
-  const titleMatch = htmlBody?.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
-  const title = titleMatch ? titleMatch[1].trim() : null;
-
-  const parts = [serverHeader?.trim(), title].filter(Boolean);
-  const detectedBanner = parts.length > 0 ? parts.join(' | ') : null;
-
-  const combined = `${serverHeader ?? ''} ${htmlBody ?? ''}`;
-  const modelMatch = combined.match(/\b(MW\d{3,4}[A-Z0-9-]*|MR\d{2,3}[A-Z0-9-]*|AC\d{3,4}|AX\d{3,4})\b/i);
-  const detectedModelHint = modelMatch ? modelMatch[1].toUpperCase() : null;
-
-  return { detectedBanner, detectedModelHint };
 }
 
 /**

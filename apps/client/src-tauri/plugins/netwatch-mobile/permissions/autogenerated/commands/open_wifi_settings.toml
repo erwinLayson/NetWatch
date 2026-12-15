@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-open-wifi-settings"
+description = "Enables the open_wifi_settings command without any pre-configured scope."
+commands.allow = ["open_wifi_settings"]
+
+[[permission]]
+identifier = "deny-open-wifi-settings"
+description = "Denies the open_wifi_settings command without any pre-configured scope."
+commands.deny = ["open_wifi_settings"]

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
+import { getConnectionMode } from '../../../lib/connectionMode';
 import type { RouterDiscoveryCandidate } from '../../../types/router.types';
 
 interface RouterAuthFormProps {
@@ -68,7 +69,11 @@ export function RouterAuthForm({
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           No router administrator login is required or supported for this unverified router model.
           NetWatch will connect to <span className="font-mono">{candidate.ipAddress}</span> for gateway
-          reachability and LAN device discovery via the Windows monitoring agent.
+          reachability and LAN device discovery via{' '}
+          {getConnectionMode() === 'standalone'
+            ? 'the on-device NetWatch scanner'
+            : 'the Windows monitoring agent'}
+          .
         </p>
 
         {error ? (

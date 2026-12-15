@@ -1,6 +1,6 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WifiBand {
     #[serde(rename = "2.4 GHz")]
     Band24Ghz,
@@ -12,7 +12,7 @@ pub enum WifiBand {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WifiScanStatus {
     Ok,
@@ -23,7 +23,7 @@ pub enum WifiScanStatus {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiNetwork {
     pub ssid: String,
@@ -42,7 +42,7 @@ pub struct WifiNetwork {
     pub is_connected: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiInterfaceInfo {
     pub name: String,
@@ -60,7 +60,7 @@ pub struct WifiInterfaceInfo {
     pub cipher: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiScanResult {
     pub status: WifiScanStatus,
@@ -72,7 +72,7 @@ pub struct WifiScanResult {
     pub connected_network: Option<WifiNetwork>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalNetworkInterface {
     pub name: String,

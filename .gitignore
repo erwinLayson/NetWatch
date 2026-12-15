@@ -7,6 +7,8 @@ dist/
 build/
 apps/client/src-tauri/target/
 apps/client/src-tauri/gen/
+apps/client/src-tauri/plugins/**/.tauri/
+apps/client/src-tauri/plugins/**/android/build/
 
 # Environment & Secrets
 .env

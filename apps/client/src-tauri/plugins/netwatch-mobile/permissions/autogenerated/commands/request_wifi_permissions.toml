@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-request-wifi-permissions"
+description = "Enables the request_wifi_permissions command without any pre-configured scope."
+commands.allow = ["request_wifi_permissions"]
+
+[[permission]]
+identifier = "deny-request-wifi-permissions"
+description = "Denies the request_wifi_permissions command without any pre-configured scope."
+commands.deny = ["request_wifi_permissions"]

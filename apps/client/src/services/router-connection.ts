@@ -39,7 +39,8 @@ export function extractRouterConnectionError(err: unknown): {
     if (!err.response) {
       return {
         code: 'BACKEND_UNAVAILABLE',
-        message: 'NetWatch local backend service is not reachable yet. Verify local services are running.',
+        message:
+          'NetWatch backend service is not reachable yet. Switch to Standalone On-Device mode in Settings or verify your server connection.',
       };
     }
   }

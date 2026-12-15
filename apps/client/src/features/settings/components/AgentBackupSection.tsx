@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { Database, Download, ShieldOff } from 'lucide-react';
+import { Database, Download, ShieldOff, Upload } from 'lucide-react';
 import type { AgentInstanceInfo, ApiResponse } from '@netwatch/shared';
 import { api } from '../../../lib/api';
-import { isTauriDesktop, saveDatabaseBackupWithDialog } from '../../../lib/desktop';
+import { getConnectionMode } from '../../../lib/connectionMode';
+import {
+  isTauriDesktop,
+  openJsonFileWithDialog,
+  saveDatabaseBackupWithDialog,
+  saveTextFileWithDialog,
+} from '../../../lib/desktop';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { importStandaloneBackupJson } from '../../../standalone/storage';
 
 export interface AgentInstanceRow extends AgentInstanceInfo {
   isRevoked: boolean;
@@ -12,24 +19,72 @@ export interface AgentInstanceRow extends AgentInstanceInfo {
 interface AgentBackupSectionProps {
   agents: AgentInstanceRow[];
   onAgentRevoked: (id: number) => void;
+  onBackupRestored?: () => void;
 }
 
-export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectionProps) {
+export function AgentBackupSection({
+  agents,
+  onAgentRevoked,
+  onBackupRestored,
+}: AgentBackupSectionProps) {
   const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const isStandalone = getConnectionMode() === 'standalone';
 
   const handleBackup = async () => {
     setBackingUp(true);
     setBackupMessage(null);
     try {
-      const res = await api.post<ApiResponse<{ backupPath: string }>>('/settings/backup');
+      const res = await api.post<ApiResponse<{ backupPath: string; contents?: string }>>(
+        '/settings/backup'
+      );
       setLastBackupPath(res.data.data.backupPath);
-      setBackupMessage(`SQLite backup created: ${res.data.data.backupPath}`);
+
+      if (isStandalone && res.data.data.contents) {
+        const exported = await saveTextFileWithDialog({
+          title: 'Export NetWatch Standalone Backup',
+          defaultFileName: res.data.data.backupPath,
+          filterName: 'JSON Backup',
+          extensions: ['json'],
+          contents: res.data.data.contents,
+        });
+        setBackupMessage(
+          exported
+            ? `Standalone backup exported: ${exported}`
+            : 'Standalone backup export cancelled.'
+        );
+      } else {
+        setBackupMessage(`SQLite backup created: ${res.data.data.backupPath}`);
+      }
     } catch {
       setBackupMessage('Database backup failed.');
     } finally {
       setBackingUp(false);
+    }
+  };
+
+  const handleRestoreStandalone = async () => {
+    setRestoring(true);
+    setBackupMessage(null);
+    try {
+      const raw = await openJsonFileWithDialog('Restore NetWatch Standalone Backup');
+      if (!raw) {
+        setRestoring(false);
+        return;
+      }
+      const summary = await importStandaloneBackupJson(raw);
+      setBackupMessage(
+        `Restored standalone backup (${summary.devicesImported} devices, ${summary.eventsImported} events).`
+      );
+      onBackupRestored?.();
+    } catch (err) {
+      setBackupMessage(
+        err instanceof Error ? err.message : 'Failed to restore standalone backup file.'
+      );
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -61,7 +116,9 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
           Registered Monitoring Agents
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Active Windows LAN agents and token revocation controls.
+          {isStandalone
+            ? 'On-device scanner status for this standalone installation.'
+            : 'Active Windows LAN agents and token revocation controls.'}
         </p>
 
         {agents.length === 0 ? (
@@ -92,13 +149,13 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
                   </p>
                 </div>
 
-                {!agent.isRevoked ? (
+                {!agent.isRevoked && !isStandalone ? (
                   <button
                     type="button"
                     onClick={() => void handleRevoke(agent.id)}
                     className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
                   >
-                    <ShieldOff className="h-3 w-3" />
+                    <ShieldOff className="h-3 w-3" aria-hidden="true" />
                     Revoke
                   </button>
                 ) : null}
@@ -110,11 +167,14 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
 
       <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          SQLite Database Backup &amp; Maintenance
+          {isStandalone
+            ? 'On-Device Database Backup & Restore'
+            : 'SQLite Database Backup & Maintenance'}
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Daily automated backups and retention pruning run at 02:30. You can also trigger an
-          immediate hot SQLite backup to <code className="font-mono">database/backups/</code>.
+          {isStandalone
+            ? 'Export your on-device NetWatch devices, settings, and event history as JSON, or restore a previous snapshot.'
+            : 'Daily automated backups and retention pruning run at 02:30. You can also trigger an immediate hot SQLite backup to database/backups/.'}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -124,17 +184,33 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
             disabled={backingUp}
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <Database className="h-3.5 w-3.5" />
-            {backingUp ? 'Creating Backup...' : 'Create SQLite Backup Now'}
+            <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            {backingUp
+              ? 'Creating Backup...'
+              : isStandalone
+                ? 'Export Backup JSON'
+                : 'Create SQLite Backup Now'}
           </button>
 
-          {isTauriDesktop() && lastBackupPath ? (
+          {isStandalone ? (
+            <button
+              type="button"
+              onClick={() => void handleRestoreStandalone()}
+              disabled={restoring}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              {restoring ? 'Restoring...' : 'Restore Backup JSON'}
+            </button>
+          ) : null}
+
+          {!isStandalone && isTauriDesktop() && lastBackupPath ? (
             <button
               type="button"
               onClick={() => void handleSaveBackupAs()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Save Backup As...
             </button>
           ) : null}

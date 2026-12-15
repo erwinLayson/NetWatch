@@ -4,15 +4,141 @@
 
 :root {
   color-scheme: light;
+  --target-size: 24px;
 }
 
 :root.dark {
   color-scheme: dark;
 }
 
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+
+  :where(
+      button,
+      select,
+      textarea,
+      input:not([type='checkbox'], [type='radio']),
+      [role='button'],
+      nav a,
+      label:has(input[type='checkbox'], input[type='radio'])
+    ) {
+    min-block-size: var(--target-size);
+  }
+}
+
+html {
+  scroll-padding-top: calc(3.5rem + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+body {
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+.safe-top-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.safe-bottom-bar {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+.responsive-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@container (width < 600px) {
+  .responsive-table-wrapper table,
+  .responsive-table-wrapper thead,
+  .responsive-table-wrapper tbody,
+  .responsive-table-wrapper tr,
+  .responsive-table-wrapper th,
+  .responsive-table-wrapper td {
+    display: block;
+  }
+
+  .responsive-table-wrapper thead {
+    display: none;
+  }
+
+  .responsive-table-wrapper tbody {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .responsive-table-wrapper tbody tr {
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.5rem;
+    overflow: hidden;
+  }
+
+  :root.dark .responsive-table-wrapper tbody tr {
+    border-color: rgb(30 41 59);
+  }
+
+  .responsive-table-wrapper tbody td,
+  .responsive-table-wrapper tbody th {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    text-align: right;
+  }
+
+  .responsive-table-wrapper tbody th {
+    background: rgb(248 250 252);
+    font-weight: 600;
+    text-align: left;
+  }
+
+  :root.dark .responsive-table-wrapper tbody th {
+    background: rgb(15 23 42 / 0.8);
+  }
+
+  .responsive-table-wrapper tbody td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: rgb(100 116 139);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  :root.dark .responsive-table-wrapper tbody td[data-label]::before {
+    color: rgb(148 163 184);
+  }
+}
+
 @media print {
   aside,
   header,
+  nav[data-mobile-nav],
   button,
   .no-print {
     display: none !important;
