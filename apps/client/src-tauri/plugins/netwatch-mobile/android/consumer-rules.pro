@@ -1,0 +1,2 @@
+-keep class com.netwatch.mobile.** { *; }
+-keepclassmembers class com.netwatch.mobile.** { *; }

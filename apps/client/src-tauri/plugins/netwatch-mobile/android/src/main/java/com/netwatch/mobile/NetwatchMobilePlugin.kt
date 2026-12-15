@@ -538,7 +538,7 @@ class NetwatchMobilePlugin(private val activity: Activity) : Plugin(activity) {
 
         val dnsServers = JSArray()
         val seenDns = mutableSetOf<String>()
-        for (dns in lp.dnsAddresses) {
+        for (dns in lp.dnsServers) {
             if (dns is Inet4Address) {
                 val host = dns.hostAddress
                 if (host != null && seenDns.add(host)) {
