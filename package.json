@@ -1,0 +1,22 @@
+{
+  "name": "netwatch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NetWatch — Local WiFi Network Monitoring and Management System",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"@netwatch/*\" dev",
+    "dev:server": "pnpm --filter @netwatch/server dev",
+    "dev:client": "pnpm --filter @netwatch/client dev",
+    "dev:agent": "pnpm --filter @netwatch/agent dev",
+    "build": "pnpm --filter @netwatch/shared build && pnpm --filter @netwatch/server build && pnpm --filter @netwatch/client build && pnpm --filter @netwatch/agent build",
+    "test": "pnpm --filter @netwatch/shared test && pnpm --filter @netwatch/server test && pnpm --filter @netwatch/client test && pnpm --filter @netwatch/agent test",
+    "db:generate": "pnpm --filter @netwatch/server db:generate",
+    "db:migrate": "pnpm --filter @netwatch/server db:migrate",
+    "db:seed": "pnpm --filter @netwatch/server db:seed",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
