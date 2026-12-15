@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { healthRouter } from './health.routes.js';
-import { authRouter } from './auth.routes.js';
 import { networkRouter } from './network.routes.js';
 import { deviceRouter } from './device.routes.js';
 import { routerRouter } from './router.routes.js';
@@ -11,7 +10,6 @@ import { settingsRouter } from './settings.routes.js';
 export const apiRouter = Router();
 
 apiRouter.use('/health', healthRouter);
-apiRouter.use('/auth', authRouter);
 apiRouter.use('/network', networkRouter);
 apiRouter.use('/devices', deviceRouter);
 apiRouter.use('/router', routerRouter);

@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../src/contexts/AuthContext';
 import { SocketProvider } from '../src/contexts/SocketContext';
 import { NetworkMonitoringPage } from '../src/features/monitoring/NetworkMonitoringPage';
 import { api } from '../src/lib/api';
@@ -61,11 +60,9 @@ describe('NetworkMonitoringPage', () => {
     });
 
     render(
-      <AuthProvider>
-        <SocketProvider>
-          <NetworkMonitoringPage />
-        </SocketProvider>
-      </AuthProvider>
+      <SocketProvider>
+        <NetworkMonitoringPage />
+      </SocketProvider>
     );
 
     expect(await screen.findByText('Local Gateway (Router)')).toBeInTheDocument();

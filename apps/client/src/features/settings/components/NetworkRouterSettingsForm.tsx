@@ -6,6 +6,7 @@ import {
   type RouterStatus,
 } from '@netwatch/shared';
 import { api } from '../../../lib/api';
+import { forgetSavedRouterCredentials } from '../../../services/router-connection';
 
 export interface NetworkConfigValue {
   name: string;
@@ -50,6 +51,21 @@ export function NetworkRouterSettingsForm({
   const [routerPassword, setRouterPassword] = useState('');
   const [routerMsg, setRouterMsg] = useState<string | null>(null);
   const [savingRouter, setSavingRouter] = useState(false);
+
+  const handleForgetCredentials = async () => {
+    setSavingRouter(true);
+    setRouterMsg(null);
+    try {
+      const updated = await forgetSavedRouterCredentials();
+      setRouterPassword('');
+      onRouterUpdated(updated);
+      setRouterMsg('Saved router credentials cleared from this device.');
+    } catch {
+      setRouterMsg('Failed to clear saved router credentials.');
+    } finally {
+      setSavingRouter(false);
+    }
+  };
 
   const handleSaveNetwork = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,13 +255,25 @@ export function NetworkRouterSettingsForm({
         {routerMsg ? (
           <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{routerMsg}</p>
         ) : null}
-        <button
-          type="submit"
-          disabled={savingRouter}
-          className="mt-4 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-        >
-          {savingRouter ? 'Saving...' : 'Save Router Config'}
-        </button>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={savingRouter}
+            className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+          >
+            {savingRouter ? 'Saving...' : 'Save Router Config'}
+          </button>
+          {initialRouter?.hasCredentials ? (
+            <button
+              type="button"
+              disabled={savingRouter}
+              onClick={() => void handleForgetCredentials()}
+              className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Forget Saved Password
+            </button>
+          ) : null}
+        </div>
       </form>
     </div>
   );

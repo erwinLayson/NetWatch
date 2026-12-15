@@ -1,8 +1,8 @@
 import { NavLink } from 'react-router-dom';
-import { LogOut, Moon, Sun, Wifi } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { ArrowLeftRight, Moon, Sun, Wifi } from 'lucide-react';
 import { useSocket } from '../contexts/SocketContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { loadSavedWorkspaceConnection } from '../services/router-connection';
 import { SIDEBAR_NAV_ITEMS } from './navItems';
 
 interface SidebarNavProps {
@@ -10,9 +10,9 @@ interface SidebarNavProps {
 }
 
 export function SidebarNav({ onNavigate }: SidebarNavProps) {
-  const { user, logout } = useAuth();
   const { isConnected } = useSocket();
   const { theme, toggleTheme } = useTheme();
+  const activeConnection = loadSavedWorkspaceConnection();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -59,9 +59,11 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
         <div className="mb-2 flex items-center justify-between px-2">
           <div className="min-w-0">
             <p className="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
-              {user?.name}
+              {activeConnection?.ssid || 'Local WiFi LAN'}
             </p>
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{user?.email}</p>
+            <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              {activeConnection?.ipAddress || 'No router selected'}
+            </p>
           </div>
           <button
             type="button"
@@ -73,14 +75,14 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void logout()}
+        <NavLink
+          to="/"
+          onClick={onNavigate}
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign out
-        </button>
+          <ArrowLeftRight className="h-3.5 w-3.5" />
+          Switch WiFi / Router
+        </NavLink>
       </div>
     </div>
   );

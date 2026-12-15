@@ -60,7 +60,7 @@ export async function triggerBackupController(req: Request, res: Response, next:
   try {
     const backupPath = await runScheduledBackup();
     await db.insert(auditLogs).values({
-      userId: req.user!.sub,
+      userId: null,
       action: 'database.backup',
       resourceType: 'database',
       resourceId: 'netwatch.db',

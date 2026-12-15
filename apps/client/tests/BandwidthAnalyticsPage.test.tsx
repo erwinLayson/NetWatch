@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../src/contexts/AuthContext';
 import { SocketProvider } from '../src/contexts/SocketContext';
 import { BandwidthAnalyticsPage } from '../src/features/bandwidth/BandwidthAnalyticsPage';
 import { api } from '../src/lib/api';
@@ -45,11 +44,9 @@ describe('BandwidthAnalyticsPage', () => {
     });
 
     render(
-      <AuthProvider>
-        <SocketProvider>
-          <BandwidthAnalyticsPage />
-        </SocketProvider>
-      </AuthProvider>
+      <SocketProvider>
+        <BandwidthAnalyticsPage />
+      </SocketProvider>
     );
 
     expect(

@@ -74,7 +74,7 @@ export async function listAgentsController(_req: Request, res: Response, next: N
 export async function revokeAgentController(req: Request, res: Response, next: NextFunction) {
   try {
     const id = Number(req.params.id);
-    const data = await revokeAgentInstance(id, req.user!.sub, req.ip);
+    const data = await revokeAgentInstance(id, req.ip);
     res.json({ success: true, data });
   } catch (err) {
     next(err);

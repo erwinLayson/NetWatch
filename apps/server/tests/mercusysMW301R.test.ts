@@ -13,7 +13,6 @@ import fs from 'node:fs';
 import { closeDatabase, db } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { users } from '../src/db/schema/index.js';
 import { createRouterAdapter } from '../src/adapters/adapterFactory.js';
 import { MercusysMW301RAdapter } from '../src/adapters/mercusys-mw301r/mercusysMW301R.adapter.js';
 import { deriveMw301rSessionId, tpEncrypt } from '../src/adapters/mercusys-mw301r/mw301r.crypto.js';
@@ -216,13 +215,11 @@ function createMockMw301rTransport(options?: {
 }
 
 describe('MERCUSYS MW301R Adapter & Protocol Modules', () => {
-  let adminUserId: number;
   let deviceId: number;
 
   beforeAll(async () => {
     runMigrations();
     await seedDatabase();
-    adminUserId = db.select().from(users).get()!.id;
 
     await processDiscoveryBatch({
       agentId: 'test-agent',
@@ -353,7 +350,7 @@ describe('MERCUSYS MW301R Adapter & Protocol Modules', () => {
       transport,
     });
 
-    const blockResult = await blockDeviceOnRouter(deviceId, adminUserId, '127.0.0.1', adapter);
+    const blockResult = await blockDeviceOnRouter(deviceId, '127.0.0.1', adapter);
     expect(blockResult.success).toBe(true);
     expect(blockResult.routerVerified).toBe(true);
     expect(commands).toContain('advanced bm -list black');
@@ -361,7 +358,7 @@ describe('MERCUSYS MW301R Adapter & Protocol Modules', () => {
     expect(commands.some((c) => c.startsWith('advanced bm -add list:black'))).toBe(true);
     expect((await getDeviceById(deviceId)).isBlocked).toBe(true);
 
-    const unblockResult = await unblockDeviceOnRouter(deviceId, adminUserId, '127.0.0.1', adapter);
+    const unblockResult = await unblockDeviceOnRouter(deviceId, '127.0.0.1', adapter);
     expect(unblockResult.success).toBe(true);
     expect(unblockResult.routerVerified).toBe(true);
     expect(commands).toContain('advanced bm rule -del list:black mac:AA-BB-CC-DD-EE-11');
@@ -385,7 +382,7 @@ describe('MERCUSYS MW301R Adapter & Protocol Modules', () => {
       transport,
     });
 
-    const result = await blockDeviceOnRouter(deviceId, adminUserId, '127.0.0.1', adapter);
+    const result = await blockDeviceOnRouter(deviceId, '127.0.0.1', adapter);
     expect(result.success).toBe(false);
     expect(result.routerVerified).toBe(false);
     expect((await getDeviceById(deviceId)).isBlocked).toBe(false);
@@ -438,7 +435,6 @@ describe('MERCUSYS MW301R Adapter & Protocol Modules', () => {
 
     // Verify adapterFactory + encrypted credentials wiring
     const status = await updateRouterConfiguration(
-      adminUserId,
       {
         brand: 'MERCUSYS',
         model: 'MW301R',

@@ -194,7 +194,7 @@ export async function listAgentInstances(): Promise<
   return rows;
 }
 
-export async function revokeAgentInstance(agentDbId: number, userId: number, ipAddress?: string) {
+export async function revokeAgentInstance(agentDbId: number, ipAddress?: string | null) {
   const existing = await db
     .select()
     .from(agentInstances)
@@ -214,7 +214,7 @@ export async function revokeAgentInstance(agentDbId: number, userId: number, ipA
 
     tx.insert(auditLogs)
       .values({
-        userId,
+        userId: null,
         action: 'agent.revoke',
         resourceType: 'agent',
         resourceId: String(agentDbId),

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
+import type { NextFunction, Request, Response } from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const tempDbDir = await vi.hoisted(async () => {
@@ -9,10 +8,7 @@ const tempDbDir = await vi.hoisted(async () => {
   const osMod = await import('node:os');
   const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'netwatch-server-test-'));
   process.env.DATABASE_PATH = pathMod.join(dir, 'test.db');
-  process.env.JWT_SECRET = 'test-jwt-secret-at-least-16-chars';
   process.env.AGENT_SHARED_SECRET = 'test-agent-shared-secret';
-  process.env.ADMIN_EMAIL = 'admin@netwatch.local';
-  process.env.ADMIN_PASSWORD = 'ChangeMe123!';
   return dir;
 });
 
@@ -20,12 +16,13 @@ import { env } from '../src/config/env.js';
 import { closeDatabase } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { getUserProfile, loginUser } from '../src/services/auth.service.js';
+import { requireAgentAuth } from '../src/middlewares/auth.js';
+import { apiRouter } from '../src/routes/index.js';
 import { recordAgentHeartbeat, registerAgent } from '../src/services/agent.service.js';
 import { getRouterCapabilities } from '../src/services/router.service.js';
 import { getNetworkOverview } from '../src/services/network.service.js';
 
-describe('NetWatch Server Phase 1 Services & Database', () => {
+describe('NetWatch Local-First Server & Agent Authentication', () => {
   beforeAll(async () => {
     runMigrations();
     await seedDatabase();
@@ -36,22 +33,18 @@ describe('NetWatch Server Phase 1 Services & Database', () => {
     fs.rmSync(tempDbDir, { recursive: true, force: true });
   });
 
-  it('authenticates seeded admin user and retrieves profile', async () => {
-    const result = await loginUser('admin@netwatch.local', 'ChangeMe123!', '127.0.0.1');
-    expect(result.token).toBeTypeOf('string');
-    expect(result.user.email).toBe('admin@netwatch.local');
+  it('removes /auth mount and allows immediate overview service access without user account login', async () => {
+    const mountedPaths = apiRouter.stack
+      .map((layer) => String(layer.regexp))
+      .join(' ');
+    expect(mountedPaths).not.toContain('auth');
 
-    const profile = await getUserProfile(result.user.id);
-    expect(profile.role).toBe('admin');
+    const overview = await getNetworkOverview();
+    expect(overview.totalDevices).toBe(0);
+    expect(overview.routerStatus).not.toBeNull();
   });
 
-  it('rejects invalid credentials', async () => {
-    await expect(loginUser('admin@netwatch.local', 'wrong-password')).rejects.toThrow(
-      'Invalid email or password'
-    );
-  });
-
-  it('registers an agent and records authenticated heartbeats', async () => {
+  it('registers an agent with shared secret and enforces requireAgentAuth middleware', async () => {
     const registered = await registerAgent(env.AGENT_SHARED_SECRET, {
       agentId: 'win-agent-1',
       name: 'Primary Windows Agent',
@@ -66,6 +59,24 @@ describe('NetWatch Server Phase 1 Services & Database', () => {
 
     expect(registered.token).toBeTypeOf('string');
     expect(registered.agent.status).toBe('online');
+
+    // Invalid bearer token should pass an AppError(401) to next()
+    const invalidNext = vi.fn();
+    await requireAgentAuth(
+      { headers: { authorization: 'Bearer invalid-agent-token' } } as Request,
+      {} as Response,
+      invalidNext as NextFunction
+    );
+    expect(invalidNext).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 401, code: 'AGENT_INVALID_TOKEN' })
+    );
+
+    // Valid registered token populates req.agent
+    const validReq = { headers: { authorization: `Bearer ${registered.token}` } } as Request;
+    const validNext = vi.fn();
+    await requireAgentAuth(validReq, {} as Response, validNext as NextFunction);
+    expect(validNext).toHaveBeenCalledWith();
+    expect(validReq.agent?.agentId).toBe('win-agent-1');
 
     const hb = await recordAgentHeartbeat(registered.agent.id, {
       agentId: 'win-agent-1',

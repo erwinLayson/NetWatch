@@ -7,19 +7,16 @@ import {
   updateMonitoringSettingsController,
   updateSettingsController,
 } from '../controllers/settings.controller.js';
-import { requireAuth, requireRole } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validate.js';
 
 export const settingsRouter = Router();
 
-settingsRouter.use(requireAuth);
 settingsRouter.get('/', getSettingsController);
-settingsRouter.patch('/', requireRole('admin'), updateSettingsController);
+settingsRouter.patch('/', updateSettingsController);
 settingsRouter.get('/monitoring', getMonitoringSettingsController);
 settingsRouter.patch(
   '/monitoring',
-  requireRole('admin'),
   validateBody(monitoringSettingsSchema),
   updateMonitoringSettingsController
 );
-settingsRouter.post('/backup', requireRole('admin'), triggerBackupController);
+settingsRouter.post('/backup', triggerBackupController);

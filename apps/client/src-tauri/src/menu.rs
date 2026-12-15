@@ -27,7 +27,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&quit_item)
         .build()?;
 
-    let nav_overview = MenuItemBuilder::with_id("nav:/", "Overview")
+    let nav_wifi = MenuItemBuilder::with_id("nav:/", "WiFi & Router Discovery")
+        .accelerator("CmdOrCtrl+0")
+        .build(app)?;
+    let nav_overview = MenuItemBuilder::with_id("nav:/overview", "Overview")
         .accelerator("CmdOrCtrl+1")
         .build(app)?;
     let nav_devices = MenuItemBuilder::with_id("nav:/devices", "Connected Devices")
@@ -53,6 +56,8 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .build(app)?;
 
     let view_menu = SubmenuBuilder::new(app, "View")
+        .item(&nav_wifi)
+        .separator()
         .item(&nav_overview)
         .item(&nav_devices)
         .item(&nav_monitoring)

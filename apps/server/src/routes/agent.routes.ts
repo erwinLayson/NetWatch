@@ -15,7 +15,7 @@ import {
   registerAgentController,
   revokeAgentController,
 } from '../controllers/agent.controller.js';
-import { requireAgentAuth, requireAuth, requireRole } from '../middlewares/auth.js';
+import { requireAgentAuth } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validate.js';
 
 export const agentRouter = Router();
@@ -25,5 +25,5 @@ agentRouter.post('/heartbeat', requireAgentAuth, validateBody(agentHeartbeatSche
 agentRouter.post('/discovery', requireAgentAuth, validateBody(agentDiscoveryBatchSchema), discoveryAgentController);
 agentRouter.post('/metrics', requireAgentAuth, validateBody(agentMetricsBatchSchema), metricsAgentController);
 agentRouter.post('/events', requireAgentAuth, validateBody(agentEventInputSchema), eventsAgentController);
-agentRouter.get('/instances', requireAuth, listAgentsController);
-agentRouter.post('/instances/:id/revoke', requireAuth, requireRole('admin'), revokeAgentController);
+agentRouter.get('/instances', listAgentsController);
+agentRouter.post('/instances/:id/revoke', revokeAgentController);

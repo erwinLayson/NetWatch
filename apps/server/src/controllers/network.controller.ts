@@ -6,6 +6,10 @@ import {
   getNetworkOverview,
   updateNetworkConfiguration,
 } from '../services/network.service.js';
+import {
+  detectWindowsLocalInterfacesFromServer,
+  scanWindowsWifiFromServer,
+} from '../services/windowsWifiFallback.service.js';
 
 export async function overviewController(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -93,6 +97,24 @@ export async function bandwidthController(req: Request, res: Response, next: Nex
     const minutesParam = Number(req.query.minutes);
     const rangeMinutes = Number.isFinite(minutesParam) && minutesParam > 0 ? minutesParam : 1440;
     const data = await getBandwidthAnalytics(rangeMinutes);
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function wifiScanController(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await scanWindowsWifiFromServer();
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function localInterfacesController(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await detectWindowsLocalInterfacesFromServer();
     res.json({ success: true, data });
   } catch (err) {
     next(err);

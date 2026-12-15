@@ -9,8 +9,6 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import { SOCKET_EVENTS } from '@netwatch/shared';
 import { isTauriDesktop, sendDesktopNotification } from '../lib/desktop';
-import { getStoredToken } from '../lib/tokenStorage';
-import { useAuth } from './AuthContext';
 
 export interface LiveAlert {
   id: string;
@@ -31,7 +29,6 @@ const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL || (isTauriDesktop() ? 'http://127.0.0.1:3001' : '/');
 
 export function SocketProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [alerts, setAlerts] = useState<LiveAlert[]>([]);
@@ -46,15 +43,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!user || !token) {
-      setSocket(null);
-      setIsConnected(false);
-      return;
-    }
-
     const client = io(SOCKET_URL, {
-      auth: { token },
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 2000,
@@ -92,7 +81,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setSocket(null);
       setIsConnected(false);
     };
-  }, [user, pushAlert]);
+  }, [pushAlert]);
 
   return (
     <SocketContext.Provider value={{ socket, isConnected, alerts, dismissAlert }}>

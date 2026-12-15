@@ -14,19 +14,12 @@ import { db } from '../db/index.js';
 import { auditLogs, deviceRules, devices, networkEvents, routers } from '../db/schema/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { getSocketServer } from '../sockets/index.js';
-import { decryptSecret, encryptSecret } from '../utils/crypto.js';
-import type { Mw301rCredentials } from '../adapters/mercusys-mw301r/mw301r.types.js';
-
-function resolveRouterCredentials(encrypted: string | null): Mw301rCredentials | null {
-  if (!encrypted) return null;
-  try {
-    const parsed = JSON.parse(decryptSecret(encrypted)) as Partial<Mw301rCredentials>;
-    if (!parsed.password) return null;
-    return { username: parsed.username ?? '', password: parsed.password };
-  } catch {
-    return null;
-  }
-}
+import {
+  encryptRouterCredentials,
+  hasEffectiveCredentials,
+  resolveEffectiveCredentials,
+  setEphemeralCredentials,
+} from './router-credentials.service.js';
 
 async function getPrimaryRouterRow() {
   const row = await db.select().from(routers).get();
@@ -39,7 +32,8 @@ async function getPrimaryRouterRow() {
 export async function getRouterStatus(overrideAdapter?: RouterAdapter): Promise<RouterStatus> {
   const row = await getPrimaryRouterRow();
   const adapter =
-    overrideAdapter ?? createRouterAdapter(row, resolveRouterCredentials(row.encryptedCredentials));
+    overrideAdapter ??
+    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
   const status = await adapter.getStatus();
 
   await db
@@ -62,7 +56,7 @@ export async function getRouterStatus(overrideAdapter?: RouterAdapter): Promise<
     id: row.id,
     httpPort: row.httpPort,
     httpsPort: row.httpsPort,
-    hasCredentials: Boolean(row.encryptedCredentials),
+    hasCredentials: hasEffectiveCredentials(row.id, row.encryptedCredentials),
   };
 
   getSocketServer()?.emit(SOCKET_EVENTS.ROUTER_STATUS, enriched);
@@ -70,14 +64,13 @@ export async function getRouterStatus(overrideAdapter?: RouterAdapter): Promise<
 }
 
 export async function probeRouter(
-  userId: number,
   ipAddress?: string,
   overrideAdapter?: RouterAdapter
 ): Promise<RouterStatus> {
   const status = await getRouterStatus(overrideAdapter);
 
   await db.insert(auditLogs).values({
-    userId,
+    userId: null,
     action: 'router.probe',
     resourceType: 'router',
     resourceId: String(status.id ?? 'primary'),
@@ -95,7 +88,6 @@ export async function probeRouter(
 }
 
 export async function updateRouterConfiguration(
-  userId: number,
   updates: {
     name?: string;
     brand?: string | null;
@@ -119,12 +111,11 @@ export async function updateRouterConfiguration(
 
   let encryptedCredentials = row.encryptedCredentials;
   if (updates.username !== undefined || updates.password !== undefined) {
-    encryptedCredentials = encryptSecret(
-      JSON.stringify({
-        username: updates.username ?? '',
-        password: updates.password ?? '',
-      })
-    );
+    setEphemeralCredentials(row.id, null);
+    encryptedCredentials = encryptRouterCredentials({
+      username: updates.username ?? '',
+      password: updates.password ?? '',
+    });
   }
 
   const updatedRow = db
@@ -149,7 +140,7 @@ export async function updateRouterConfiguration(
     .get();
 
   await db.insert(auditLogs).values({
-    userId,
+    userId: null,
     action: 'router.update_config',
     resourceType: 'router',
     resourceId: String(row.id),
@@ -172,21 +163,22 @@ export async function getRouterCapabilities(
 ): Promise<RouterCapabilities> {
   const row = await getPrimaryRouterRow();
   const adapter =
-    overrideAdapter ?? createRouterAdapter(row, resolveRouterCredentials(row.encryptedCredentials));
+    overrideAdapter ??
+    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
   return adapter.getCapabilities();
 }
 
 export async function getRouterDevices(overrideAdapter?: RouterAdapter) {
   const row = await getPrimaryRouterRow();
   const adapter =
-    overrideAdapter ?? createRouterAdapter(row, resolveRouterCredentials(row.encryptedCredentials));
+    overrideAdapter ??
+    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
   return adapter.getConnectedDevices();
 }
 
 async function executeDeviceManagement(
   action: 'block' | 'unblock',
   deviceId: number,
-  userId: number,
   ipAddress?: string,
   overrideAdapter?: RouterAdapter
 ): Promise<ManagementResult> {
@@ -201,7 +193,8 @@ async function executeDeviceManagement(
 
   const row = await getPrimaryRouterRow();
   const adapter =
-    overrideAdapter ?? createRouterAdapter(row, resolveRouterCredentials(row.encryptedCredentials));
+    overrideAdapter ??
+    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
   const result =
     action === 'block'
       ? await adapter.blockDevice(normalizedMac)
@@ -221,7 +214,7 @@ async function executeDeviceManagement(
   db.transaction((tx) => {
     tx.insert(auditLogs)
       .values({
-        userId,
+        userId: null,
         action: action === 'block' ? 'router.block_device' : 'router.unblock_device',
         resourceType: 'device',
         resourceId: String(deviceId),
@@ -243,7 +236,7 @@ async function executeDeviceManagement(
         status: ruleStatus,
         reason: result.message,
         routerVerified: result.routerVerified,
-        createdByUserId: userId,
+        createdByUserId: null,
         updatedAt: now,
       })
       .run();
@@ -278,20 +271,18 @@ async function executeDeviceManagement(
 
 export async function blockDeviceOnRouter(
   deviceId: number,
-  userId: number,
   ipAddress?: string,
   overrideAdapter?: RouterAdapter
 ): Promise<ManagementResult> {
-  return executeDeviceManagement('block', deviceId, userId, ipAddress, overrideAdapter);
+  return executeDeviceManagement('block', deviceId, ipAddress, overrideAdapter);
 }
 
 export async function unblockDeviceOnRouter(
   deviceId: number,
-  userId: number,
   ipAddress?: string,
   overrideAdapter?: RouterAdapter
 ): Promise<ManagementResult> {
-  return executeDeviceManagement('unblock', deviceId, userId, ipAddress, overrideAdapter);
+  return executeDeviceManagement('unblock', deviceId, ipAddress, overrideAdapter);
 }
 
 export async function listRouterAuditLogs(limit = 100): Promise<AuditLogRecord[]> {

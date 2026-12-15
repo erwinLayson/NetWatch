@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { NetworkDevice } from '@netwatch/shared';
-import { AuthProvider } from '../src/contexts/AuthContext';
 import { SocketProvider } from '../src/contexts/SocketContext';
 import { ConnectedDevicesPage } from '../src/features/devices/ConnectedDevicesPage';
 import { api } from '../src/lib/api';
@@ -70,11 +69,9 @@ describe('ConnectedDevicesPage', () => {
     });
 
     render(
-      <AuthProvider>
-        <SocketProvider>
-          <ConnectedDevicesPage />
-        </SocketProvider>
-      </AuthProvider>
+      <SocketProvider>
+        <ConnectedDevicesPage />
+      </SocketProvider>
     );
 
     expect(await screen.findByText('Primary Gateway')).toBeInTheDocument();

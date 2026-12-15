@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeMacAddress, loginSchema } from '../src/index.js';
+import {
+  connectRouterSchema,
+  discoverRouterSchema,
+  normalizeMacAddress,
+} from '../src/index.js';
 
 describe('shared utilities and schemas', () => {
   it('normalizes MAC addresses across formats', () => {
@@ -10,8 +14,24 @@ describe('shared utilities and schemas', () => {
     expect(normalizeMacAddress('invalid')).toBeNull();
   });
 
-  it('validates login payloads', () => {
-    expect(loginSchema.safeParse({ email: 'admin@netwatch.local', password: 'secret123' }).success).toBe(true);
-    expect(loginSchema.safeParse({ email: 'not-an-email', password: '123' }).success).toBe(false);
+  it('validates router discovery and connection payloads', () => {
+    expect(
+      discoverRouterSchema.safeParse({
+        ipAddress: '192.168.0.1',
+        ssid: 'Adjong PrivateWifi',
+        isConnectedWifiGateway: true,
+      }).success
+    ).toBe(true);
+    expect(discoverRouterSchema.safeParse({ ipAddress: 'not-an-ip' }).success).toBe(false);
+
+    expect(
+      connectRouterSchema.safeParse({
+        ipAddress: '192.168.0.1',
+        adapterType: 'mercusys-mw301r',
+        password: 'secret-router-password',
+        saveCredentials: true,
+      }).success
+    ).toBe(true);
+    expect(connectRouterSchema.safeParse({ ipAddress: '999.0.0.1' }).success).toBe(false);
   });
 });

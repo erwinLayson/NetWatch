@@ -14,18 +14,15 @@ import { closeDatabase, db } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { backupDatabase } from '../src/db/backup.js';
-import { networkMetrics, users } from '../src/db/schema/index.js';
+import { networkMetrics } from '../src/db/schema/index.js';
 import { env } from '../src/config/env.js';
 import { listAgentInstances, registerAgent, revokeAgentInstance } from '../src/services/agent.service.js';
 import { purgeExpiredTelemetry } from '../src/jobs/maintenance.job.js';
 
 describe('NetWatch Server Phase 7 Maintenance, Backup, and Agent Revocation', () => {
-  let adminUserId: number;
-
   beforeAll(async () => {
     runMigrations();
     await seedDatabase();
-    adminUserId = db.select().from(users).get()!.id;
   });
 
   afterAll(() => {
@@ -87,7 +84,7 @@ describe('NetWatch Server Phase 7 Maintenance, Backup, and Agent Revocation', ()
     expect(agents).toHaveLength(1);
     expect('tokenHash' in agents[0]).toBe(false);
 
-    const revoked = await revokeAgentInstance(reg.agent.id, adminUserId, '127.0.0.1');
+    const revoked = await revokeAgentInstance(reg.agent.id, '127.0.0.1');
     expect(revoked.isRevoked).toBe(true);
   });
 });

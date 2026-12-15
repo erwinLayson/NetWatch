@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod menu;
+pub mod wifi;
 
 use commands::services::DesktopServiceState;
 use tauri::{Manager, RunEvent};
@@ -32,6 +33,8 @@ pub fn run() {
             commands::services::check_backend_health,
             commands::services::start_local_services,
             commands::services::stop_local_services,
+            commands::wifi::scan_wifi_networks,
+            commands::wifi::detect_local_network_interfaces,
         ])
         .build(tauri::generate_context!())
         .expect("error while building NetWatch desktop application");

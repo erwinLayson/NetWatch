@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../src/contexts/AuthContext';
 import { SocketProvider } from '../src/contexts/SocketContext';
 import { NetworkEventsPage } from '../src/features/events/NetworkEventsPage';
 import { api } from '../src/lib/api';
@@ -26,11 +25,9 @@ describe('NetworkEventsPage', () => {
     });
 
     render(
-      <AuthProvider>
-        <SocketProvider>
-          <NetworkEventsPage />
-        </SocketProvider>
-      </AuthProvider>
+      <SocketProvider>
+        <NetworkEventsPage />
+      </SocketProvider>
     );
 
     expect(

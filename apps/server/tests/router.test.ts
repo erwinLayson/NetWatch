@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { closeDatabase, db } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { routers, users } from '../src/db/schema/index.js';
+import { routers } from '../src/db/schema/index.js';
 import type { RouterAdapter } from '../src/adapters/routerAdapter.interface.js';
 import { MercusysAdapter } from '../src/adapters/mercusys.adapter.js';
 import { processDiscoveryBatch } from '../src/services/discovery.service.js';
@@ -29,14 +29,11 @@ import {
 import { parseRouterBannerHint } from '../src/utils/routerInspector.js';
 
 describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
-  let adminUserId: number;
   let testDeviceId: number;
 
   beforeAll(async () => {
     runMigrations();
     await seedDatabase();
-    const admin = db.select().from(users).get();
-    adminUserId = admin!.id;
 
     await processDiscoveryBatch({
       agentId: 'test-agent',
@@ -95,7 +92,7 @@ describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
     const caps = await adapter.getCapabilities();
     expect(caps.deviceBlocking).toBe(false);
 
-    const res = await blockDeviceOnRouter(testDeviceId, adminUserId, '127.0.0.1', adapter);
+    const res = await blockDeviceOnRouter(testDeviceId, '127.0.0.1', adapter);
     expect(res.success).toBe(false);
     expect(res.supported).toBe(false);
     expect(res.routerVerified).toBe(false);
@@ -153,7 +150,7 @@ describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
       }),
     };
 
-    const res = await blockDeviceOnRouter(testDeviceId, adminUserId, '127.0.0.1', failingAdapter);
+    const res = await blockDeviceOnRouter(testDeviceId, '127.0.0.1', failingAdapter);
     expect(res.success).toBe(false);
     expect((await getDeviceById(testDeviceId)).isBlocked).toBe(false);
   });
@@ -209,7 +206,6 @@ describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
 
     const blocked = await blockDeviceOnRouter(
       testDeviceId,
-      adminUserId,
       '127.0.0.1',
       verifiedAdapter
     );
@@ -218,7 +214,6 @@ describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
 
     const unblocked = await unblockDeviceOnRouter(
       testDeviceId,
-      adminUserId,
       '127.0.0.1',
       verifiedAdapter
     );
@@ -232,7 +227,6 @@ describe('NetWatch Server Phase 6 Router Management (Mocked Adapters)', () => {
 
   it('encrypts router credentials and never exposes them in status or audit logs', async () => {
     const status = await updateRouterConfiguration(
-      adminUserId,
       {
         brand: 'Mercusys',
         model: 'MR30G',

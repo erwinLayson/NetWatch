@@ -17,7 +17,7 @@ export interface NavItem {
 }
 
 export const SIDEBAR_NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/overview', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/devices', label: 'Connected Devices', icon: Laptop },
   { to: '/monitoring', label: 'Network Monitoring', icon: Activity },
   { to: '/bandwidth', label: 'Bandwidth Analytics', icon: BarChart3 },
