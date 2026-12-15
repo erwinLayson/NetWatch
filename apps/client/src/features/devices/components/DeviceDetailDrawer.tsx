@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { X, ShieldCheck, ShieldOff, Ban } from 'lucide-react';
 import {
   DEVICE_TYPES,
@@ -40,6 +40,27 @@ export function DeviceDetailDrawer({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<ConnectionHistoryRow[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const pressedOutsideRef = useRef(false);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+
+    return () => {
+      if (typeof dialog.close === 'function' && dialog.open) {
+        dialog.close();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setCustomName(device.customName ?? '');
@@ -115,57 +136,86 @@ export function DeviceDetailDrawer({
   const canBlock = Boolean(routerCapabilities?.deviceBlocking);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-slate-950/40" onClick={onClose} aria-hidden="true" />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={onClose}
+      onPointerDown={(event) => {
+        const sheet = sheetRef.current;
+        pressedOutsideRef.current = Boolean(sheet && !sheet.contains(event.target as Node));
+      }}
+      onPointerUp={(event) => {
+        const sheet = sheetRef.current;
+        if (pressedOutsideRef.current && sheet && !sheet.contains(event.target as Node)) {
+          onClose();
+        }
+        pressedOutsideRef.current = false;
+      }}
+      className="netwatch-sheet-dialog flex items-end justify-end sm:items-stretch"
+    >
+      <div
+        ref={sheetRef}
+        className="flex max-h-[86dvh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0"
+      >
+        <div
+          className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-slate-300 dark:bg-slate-700 sm:hidden"
+          aria-hidden="true"
+        />
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800 sm:px-5 sm:py-3">
+          <div className="min-w-0 flex-1">
+            <h1
+              id={titleId}
+              className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100 sm:text-base"
+            >
               {device.customName || device.hostname || device.currentIp || 'Device Details'}
-            </h2>
-            <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-              {device.macAddress ?? 'MAC unavailable'}
-            </p>
+            </h1>
+            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <StatusBadge variant={device.status === 'online' ? 'online' : 'neutral'}>
+                {device.status}
+              </StatusBadge>
+              <span className="truncate font-mono">{device.macAddress ?? 'MAC unavailable'}</span>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close device details"
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="shrink-0 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto p-5">
-          <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/40">
-            <div>
-              <span className="text-slate-500 dark:text-slate-400">Status</span>
-              <div className="mt-1">
-                <StatusBadge variant={device.status === 'online' ? 'online' : 'neutral'}>
-                  {device.status}
-                </StatusBadge>
-              </div>
-            </div>
+        <div className="safe-bottom-bar flex-1 space-y-4 overflow-y-auto px-4 py-3.5 sm:space-y-5 sm:p-5">
+          <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/40">
             <div>
               <span className="text-slate-500 dark:text-slate-400">Current IP</span>
-              <p className="mt-1 font-mono font-medium">{device.currentIp ?? '—'}</p>
+              <p className="mt-0.5 truncate font-mono font-medium">{device.currentIp ?? '—'}</p>
+            </div>
+            <div>
+              <span className="text-slate-500 dark:text-slate-400">Discovery</span>
+              <p className="mt-0.5 uppercase font-medium">{device.discoveryMethod}</p>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400">Manufacturer</span>
-              <p className="mt-1 font-medium">{device.manufacturer ?? 'Unknown'}</p>
+              <p className="mt-0.5 truncate font-medium">{device.manufacturer ?? 'Unknown'}</p>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Discovery Method</span>
-              <p className="mt-1 uppercase font-medium">{device.discoveryMethod}</p>
+              <span className="text-slate-500 dark:text-slate-400">Device Type</span>
+              <p className="mt-0.5 capitalize font-medium">{device.deviceType}</p>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400">First Discovered</span>
-              <p className="mt-1">{new Date(device.firstSeenAt).toLocaleString()}</p>
+              <p className="mt-0.5">{new Date(device.firstSeenAt).toLocaleString()}</p>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400">Last Seen</span>
-              <p className="mt-1">{new Date(device.lastSeenAt).toLocaleString()}</p>
+              <p className="mt-0.5">{new Date(device.lastSeenAt).toLocaleString()}</p>
             </div>
           </div>
 
@@ -286,7 +336,7 @@ export function DeviceDetailDrawer({
             )}
           </div>
         </div>
-      </aside>
-    </div>
+      </div>
+    </dialog>
   );
 }

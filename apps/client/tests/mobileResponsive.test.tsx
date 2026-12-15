@@ -5,6 +5,7 @@ import type { ApiResponse, NetworkDevice } from '@netwatch/shared';
 import { SocketProvider } from '../src/contexts/SocketContext';
 import { ThemeProvider } from '../src/contexts/ThemeContext';
 import { ConnectedDevicesPage } from '../src/features/devices/ConnectedDevicesPage';
+import { DeviceDetailDrawer } from '../src/features/devices/components/DeviceDetailDrawer';
 import { RuntimeModeSettingsCard } from '../src/features/settings/components/RuntimeModeSettingsCard';
 import { WifiNetworkList } from '../src/features/wifi-discovery/components/WifiNetworkList';
 import { DashboardLayout } from '../src/layouts/DashboardLayout';
@@ -114,5 +115,77 @@ describe('Mobile Standalone UI & Navigation', () => {
 
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/router/discover'));
     expect(getSpy).toHaveBeenCalledWith('/devices');
+  });
+
+  it('opens and closes the mobile drawer cleanly and exposes quick Switch link', () => {
+    setConnectionModeConfig({ mode: 'standalone', remoteServerUrl: 'http://127.0.0.1:3001' });
+
+    render(
+      <ThemeProvider>
+        <SocketProvider>
+          <MemoryRouter initialEntries={['/overview']}>
+            <Routes>
+              <Route element={<DashboardLayout />}>
+                <Route path="/overview" element={<div>Overview Screen</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </SocketProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByRole('link', { name: /Switch active Wi-Fi or router/i })).toHaveAttribute(
+      'href',
+      '/'
+    );
+
+    const menuButton = screen.getByRole('button', { name: /Open navigation menu/i });
+    fireEvent.click(menuButton);
+
+    const closeButton = screen.getByRole('button', { name: /Close navigation menu/i });
+    expect(closeButton).toBeInTheDocument();
+    fireEvent.click(closeButton);
+
+    expect(screen.queryByRole('button', { name: /Close navigation menu/i })).not.toBeInTheDocument();
+  });
+
+  it('renders DeviceDetailDrawer as a dialog sheet with compact header and close button', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: [] } as ApiResponse<unknown[]>,
+    });
+    const onClose = vi.fn();
+
+    render(
+      <DeviceDetailDrawer
+        device={{
+          id: 1,
+          macAddress: '00:EB:D8:BA:3F:96',
+          tempIdentifier: null,
+          currentIp: '192.168.0.105',
+          hostname: 'pixel-8',
+          customName: 'Living Room Phone',
+          manufacturer: 'Google',
+          deviceType: 'mobile',
+          status: 'online',
+          isTrusted: true,
+          isBlocked: false,
+          discoveryMethod: 'arp',
+          notes: null,
+          firstSeenAt: '2026-12-15T00:00:00.000Z',
+          lastSeenAt: '2026-12-15T02:00:00.000Z',
+          createdAt: '2026-12-15T00:00:00.000Z',
+          updatedAt: '2026-12-15T02:00:00.000Z',
+        }}
+        routerCapabilities={null}
+        onClose={onClose}
+        onUpdated={() => {}}
+      />
+    );
+
+    expect(await screen.findByText('Living Room Phone')).toBeInTheDocument();
+    expect(screen.getByText('00:EB:D8:BA:3F:96')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Close device details/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
