@@ -5,6 +5,8 @@ node_modules/
 # Build outputs
 dist/
 build/
+apps/client/src-tauri/target/
+apps/client/src-tauri/gen/
 
 # Environment & Secrets
 .env

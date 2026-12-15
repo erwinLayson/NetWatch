@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { API_PREFIX } from '@netwatch/shared';
-import { env } from './config/env.js';
+import { getAllowedOrigins } from './config/cors.js';
 import { apiRouter } from './routes/index.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 
@@ -13,7 +13,7 @@ export function createApp() {
   app.use(helmet());
   app.use(
     cors({
-      origin: env.CORS_ORIGIN,
+      origin: getAllowedOrigins(),
       credentials: true,
     })
   );

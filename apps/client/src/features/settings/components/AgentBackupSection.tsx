@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Database, ShieldOff } from 'lucide-react';
+import { Database, Download, ShieldOff } from 'lucide-react';
 import type { AgentInstanceInfo, ApiResponse } from '@netwatch/shared';
 import { api } from '../../../lib/api';
+import { isTauriDesktop, saveDatabaseBackupWithDialog } from '../../../lib/desktop';
 import { StatusBadge } from '../../../components/StatusBadge';
 
 export interface AgentInstanceRow extends AgentInstanceInfo {
@@ -15,6 +16,7 @@ interface AgentBackupSectionProps {
 
 export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectionProps) {
   const [backingUp, setBackingUp] = useState(false);
+  const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
 
   const handleBackup = async () => {
@@ -22,11 +24,24 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
     setBackupMessage(null);
     try {
       const res = await api.post<ApiResponse<{ backupPath: string }>>('/settings/backup');
+      setLastBackupPath(res.data.data.backupPath);
       setBackupMessage(`SQLite backup created: ${res.data.data.backupPath}`);
     } catch {
       setBackupMessage('Database backup failed.');
     } finally {
       setBackingUp(false);
+    }
+  };
+
+  const handleSaveBackupAs = async () => {
+    if (!lastBackupPath) return;
+    try {
+      const saved = await saveDatabaseBackupWithDialog(lastBackupPath);
+      if (saved) {
+        setBackupMessage(`Backup exported to: ${saved}`);
+      }
+    } catch {
+      setBackupMessage('Failed to export SQLite backup to selected destination.');
     }
   };
 
@@ -102,15 +117,28 @@ export function AgentBackupSection({ agents, onAgentRevoked }: AgentBackupSectio
           immediate hot SQLite backup to <code className="font-mono">database/backups/</code>.
         </p>
 
-        <button
-          type="button"
-          onClick={() => void handleBackup()}
-          disabled={backingUp}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <Database className="h-3.5 w-3.5" />
-          {backingUp ? 'Creating Backup...' : 'Create SQLite Backup Now'}
-        </button>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleBackup()}
+            disabled={backingUp}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Database className="h-3.5 w-3.5" />
+            {backingUp ? 'Creating Backup...' : 'Create SQLite Backup Now'}
+          </button>
+
+          {isTauriDesktop() && lastBackupPath ? (
+            <button
+              type="button"
+              onClick={() => void handleSaveBackupAs()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Save Backup As...
+            </button>
+          ) : null}
+        </div>
 
         {backupMessage ? (
           <p className="mt-3 font-mono text-xs text-slate-600 dark:text-slate-300">

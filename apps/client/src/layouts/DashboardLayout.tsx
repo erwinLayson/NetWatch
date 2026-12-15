@@ -3,9 +3,11 @@ import { Outlet } from 'react-router-dom';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { LiveAlertsBanner } from '../components/LiveAlertsBanner';
 import { useTheme } from '../contexts/ThemeContext';
+import { useDesktopMenu } from '../hooks/useDesktopMenu';
 import { SidebarNav } from './SidebarNav';
 
 export function DashboardLayout() {
+  useDesktopMenu();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
 

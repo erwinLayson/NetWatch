@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { SOCKET_EVENTS } from '@netwatch/shared';
+import { isTauriDesktop, sendDesktopNotification } from '../lib/desktop';
 import { getStoredToken } from '../lib/tokenStorage';
 import { useAuth } from './AuthContext';
 
@@ -26,7 +27,8 @@ interface SocketContextValue {
 }
 
 const SocketContext = createContext<SocketContextValue | null>(null);
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || '/';
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL || (isTauriDesktop() ? 'http://127.0.0.1:3001' : '/');
 
 export function SocketProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -62,19 +64,25 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     client.on('disconnect', () => setIsConnected(false));
 
     client.on(SOCKET_EVENTS.DEVICE_DISCOVERED, (dev: { hostname?: string; currentIp?: string }) => {
-      pushAlert('info', `New device discovered: ${dev.hostname || dev.currentIp || 'Unknown'}`);
+      const label = dev.hostname || dev.currentIp || 'Unknown';
+      pushAlert('info', `New device discovered: ${label}`);
+      void sendDesktopNotification('NetWatch — New Device', `Discovered ${label} on your local network.`);
     });
     client.on(SOCKET_EVENTS.NETWORK_DISCONNECTED, () => {
       pushAlert('critical', 'Internet connectivity lost across external targets');
+      void sendDesktopNotification('NetWatch — Internet Offline', 'All external monitoring targets are unreachable.');
     });
     client.on(SOCKET_EVENTS.NETWORK_RESTORED, () => {
       pushAlert('info', 'Internet connectivity restored');
+      void sendDesktopNotification('NetWatch — Internet Restored', 'External internet connectivity has recovered.');
     });
     client.on(SOCKET_EVENTS.AGENT_CONNECTED, (agent: { name?: string }) => {
       pushAlert('info', `Monitoring agent connected (${agent.name || 'Agent'})`);
     });
     client.on(SOCKET_EVENTS.AGENT_DISCONNECTED, (agent: { name?: string }) => {
-      pushAlert('warning', `Monitoring agent disconnected (${agent.name || 'Agent'})`);
+      const name = agent.name || 'Agent';
+      pushAlert('warning', `Monitoring agent disconnected (${name})`);
+      void sendDesktopNotification('NetWatch — Agent Offline', `${name} stopped sending heartbeats.`);
     });
 
     setSocket(client);

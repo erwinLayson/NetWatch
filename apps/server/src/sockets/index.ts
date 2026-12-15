@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import type { AuthTokenPayload } from '@netwatch/shared';
+import { getAllowedOrigins } from '../config/cors.js';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
@@ -10,7 +11,7 @@ let ioInstance: SocketIOServer | null = null;
 export function initializeSocketServer(httpServer: HttpServer): SocketIOServer {
   ioInstance = new SocketIOServer(httpServer, {
     cors: {
-      origin: env.CORS_ORIGIN,
+      origin: getAllowedOrigins(),
       credentials: true,
     },
   });

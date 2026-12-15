@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NetWatch",
+  "version": "0.1.0",
+  "identifier": "com.netwatch.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm --config.verify-deps-before-run=false dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm --config.verify-deps-before-run=false build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "NetWatch — WiFi Network Monitor",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:3001 http://localhost:3001 ws://127.0.0.1:3001 ws://localhost:3001; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "NetWatch",
+    "shortDescription": "Local WiFi Network Monitoring and Management System",
+    "longDescription": "Monitor WiFi connectivity, discover LAN devices, track latency and packet loss, and manage supported routers from a native desktop application.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { Download, RefreshCw, Search } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse, type NetworkDevice, type RouterCapabilities } from '@netwatch/shared';
 import { api } from '../../lib/api';
+import { saveTextFileWithDialog } from '../../lib/desktop';
+import { serializeDevicesToCsv } from '../../lib/exportDevices';
+import { readOfflineCache, writeOfflineCache } from '../../lib/offlineCache';
 import { useSocket } from '../../contexts/SocketContext';
 import { PageHeader } from '../../components/PageHeader';
 import { DeviceTable } from './components/DeviceTable';
@@ -24,6 +27,7 @@ export function ConnectedDevicesPage() {
   const [filter, setFilter] = useState<DeviceFilter>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedDevice, setSelectedDevice] = useState<NetworkDevice | null>(null);
 
@@ -36,9 +40,17 @@ export function ConnectedDevicesPage() {
         api.get<ApiResponse<RouterCapabilities>>('/router/capabilities').catch(() => null),
       ]);
       setDevices(devicesRes.data.data);
+      setCachedAt(null);
+      writeOfflineCache('devices', devicesRes.data.data);
       if (capsRes) setRouterCapabilities(capsRes.data.data);
     } catch {
-      setError('Unable to load discovered devices from backend.');
+      const cached = readOfflineCache<NetworkDevice[]>('devices');
+      if (cached) {
+        setDevices(cached.data);
+        setCachedAt(cached.savedAt);
+      } else {
+        setError('Unable to load discovered devices from backend.');
+      }
     } finally {
       setLoading(false);
     }
@@ -113,16 +125,42 @@ export function ConnectedDevicesPage() {
         title="Connected Devices"
         description="Search and manage devices discovered on your local network by MAC identity, IP address, and availability."
         actions={
-          <button
-            type="button"
-            onClick={() => void fetchDevices()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={filteredDevices.length === 0}
+              onClick={() =>
+                void saveTextFileWithDialog({
+                  title: 'Export Connected Devices',
+                  defaultFileName: `netwatch-devices-${new Date().toISOString().slice(0, 10)}.csv`,
+                  filterName: 'CSV File',
+                  extensions: ['csv'],
+                  contents: serializeDevicesToCsv(filteredDevices),
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => void fetchDevices()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
         }
       />
+
+      {cachedAt ? (
+        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          Offline mode: backend unreachable. Showing cached snapshot from{' '}
+          {new Date(cachedAt).toLocaleString()}.
+        </div>
+      ) : null}
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-1.5">

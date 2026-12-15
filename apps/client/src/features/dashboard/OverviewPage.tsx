@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, RefreshCw } from 'lucide-react';
+import { Activity, Printer, RefreshCw } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse, type NetworkOverview } from '@netwatch/shared';
 import { api } from '../../lib/api';
+import { readOfflineCache, writeOfflineCache } from '../../lib/offlineCache';
 import { useSocket } from '../../contexts/SocketContext';
 import { PageHeader } from '../../components/PageHeader';
 import { OverviewStatCards } from './components/OverviewStatCards';
@@ -10,6 +11,7 @@ import { RecentEventsCard } from './components/RecentEventsCard';
 export function OverviewPage() {
   const { socket } = useSocket();
   const [overview, setOverview] = useState<NetworkOverview | null>(null);
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,8 +21,16 @@ export function OverviewPage() {
     try {
       const res = await api.get<ApiResponse<NetworkOverview>>('/network/overview');
       setOverview(res.data.data);
+      setCachedAt(null);
+      writeOfflineCache('overview', res.data.data);
     } catch {
-      if (!silent) setError('Unable to load network overview from backend.');
+      const cached = readOfflineCache<NetworkOverview>('overview');
+      if (cached) {
+        setOverview(cached.data);
+        setCachedAt(cached.savedAt);
+      } else if (!silent) {
+        setError('Unable to load network overview from backend.');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -58,16 +68,33 @@ export function OverviewPage() {
         title="Network Overview"
         description="Live status of your local WiFi network, router, monitoring agent, and discovered devices."
         actions={
-          <button
-            type="button"
-            onClick={() => void fetchOverview(false)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={() => void fetchOverview(false)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
         }
       />
+
+      {cachedAt ? (
+        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          Offline mode: backend unreachable. Showing cached snapshot from{' '}
+          {new Date(cachedAt).toLocaleString()}.
+        </div>
+      ) : null}
 
       {error ? (
         <div
