@@ -14,13 +14,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   DATABASE_PATH: z.string().default(path.join(repoRoot, 'database', 'netwatch.db')),
-  JWT_SECRET: z.string().min(16).default('netwatch-dev-jwt-secret-change-in-prod'),
-  JWT_EXPIRES_IN: z.string().default('12h'),
   AGENT_SHARED_SECRET: z.string().min(12).default('netwatch-dev-agent-secret'),
   ROUTER_CREDENTIALS_KEY: z.string().min(16).default('netwatch-dev-router-key-32-chars!'),
-  ADMIN_EMAIL: z.string().email().default('admin@netwatch.local'),
-  ADMIN_PASSWORD: z.string().min(6).default('ChangeMe123!'),
-  ADMIN_NAME: z.string().default('Network Administrator'),
   UPDATE_RELEASES_DIR: z.string().default(path.join(repoRoot, 'releases')),
   UPDATE_DOWNLOAD_BASE_URL: z.string().optional(),
   UPDATE_ALLOW_INSECURE_URLS: z

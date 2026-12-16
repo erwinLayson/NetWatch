@@ -18,16 +18,12 @@ Copy `.env.example` to `.env` in the repository root:
 | `CORS_ORIGIN` | Allowed frontend origin | `http://localhost:5173` |
 | `LOG_LEVEL` | Server log verbosity (`debug`, `info`, `warn`, `error`) | `info` |
 | `DATABASE_PATH` | Persistent SQLite file path | `./database/netwatch.db` |
-| `JWT_SECRET` | Secret for signing user JWTs (min 16 chars) | Dev fallback |
-| `JWT_EXPIRES_IN` | JWT lifetime | `12h` |
 | `AGENT_SHARED_SECRET` | Bootstrap secret for agent registration | Dev fallback |
 | `ROUTER_CREDENTIALS_KEY` | Key used for AES-256-GCM router credential encryption | Dev fallback |
-| `ADMIN_EMAIL` | Initial seeded administrator email | `admin@netwatch.local` |
-| `ADMIN_PASSWORD` | Initial seeded administrator password | `ChangeMe123!` |
-| `ADMIN_NAME` | Initial seeded administrator display name | `Network Administrator` |
 | `VITE_API_BASE_URL` | Frontend API base URL | `http://localhost:3001/api/v1` |
 | `VITE_SOCKET_URL` | Frontend Socket.IO server URL | `http://localhost:3001` |
 | `NETWATCH_SERVER_URL` | Agent target backend URL | `http://localhost:3001` |
+| `NETWATCH_AGENT_ID` | Optional stable agent instance identifier | Hostname-based |
 | `NETWATCH_AGENT_NAME` | Display name for this agent instance | Hostname-based |
 | `NETWATCH_AGENT_TOKEN` | Optional pre-issued agent token | Auto-registered |
 | `NETWATCH_INTERFACE_NAME` | Optional explicit interface name override | Auto-detected |
@@ -35,6 +31,7 @@ Copy `.env.example` to `.env` in the repository root:
 | `NETWATCH_AVAILABILITY_INTERVAL_SEC` | Gateway & external probe interval (seconds) | `30` |
 | `NETWATCH_HEARTBEAT_INTERVAL_SEC` | Agent heartbeat interval (seconds) | `15` |
 | `NETWATCH_EXTERNAL_TARGETS` | Comma-separated external connectivity targets | `1.1.1.1,8.8.8.8` |
+| `NETWATCH_AGENT_LOG_FILE` | Optional custom agent log file path | Local app data path |
 | `UPDATE_RELEASES_DIR` | Root of the Android OTA release tree | `./releases` |
 | `UPDATE_DOWNLOAD_BASE_URL` | Public HTTPS base URL for published APK URLs | Unset |
 | `UPDATE_ALLOW_INSECURE_URLS` | Development-only http APK allowance | `false` |

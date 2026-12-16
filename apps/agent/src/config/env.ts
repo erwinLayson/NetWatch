@@ -12,7 +12,10 @@ dotenv.config({ path: path.join(repoRoot, '.env') });
 const agentEnvSchema = z.object({
   NETWATCH_SERVER_URL: z.string().url().default('http://localhost:3001'),
   AGENT_SHARED_SECRET: z.string().min(12).default('netwatch-dev-agent-secret'),
-  NETWATCH_AGENT_ID: z.string().default(`win-${os.hostname().toLowerCase()}`),
+  NETWATCH_AGENT_ID: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().default(`win-${os.hostname().toLowerCase()}`)
+  ),
   NETWATCH_AGENT_NAME: z.string().default(`${os.hostname()} Monitoring Agent`),
   NETWATCH_AGENT_TOKEN: z.string().optional(),
   NETWATCH_INTERFACE_NAME: z.string().optional(),
