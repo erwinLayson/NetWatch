@@ -1,0 +1,13 @@
+{
+  "versionName": "0.1.1",
+  "versionCode": 1002,
+  "minSupportedVersionCode": 1000,
+  "platform": "android",
+  "applicationId": "com.netwatch.mobile",
+  "mandatory": false,
+  "releaseNotes": "",
+  "apkUrl": "https://netwatch.erwinlayson.me/api/v1/app-updates/android/download/1001",
+  "apkSha256": "8138294bd7a7f8ad3a620b9b24afae86eb9db3e637ebd5d64ec4be3c908dc516",
+  "publishedAt": "2026-12-16T05:08:23.254Z",
+  "signature": "5c0EsCx7qMAe+jLqq99ai/hXzUq3kvUxnxl27+KpjG69cAw4tst/QGXpKZTqMf3M4ze9U847TftxVLVHEAysshAMj48iXFuSc/0lAyXVcj4oee2Du1G0w6+HY4zStgG9H1ZzlJ9ssckzSHgC7ezm2hcgApQVMh0nZeRa6X0bxabzbcW8+D0ueEf8X7IDGLR+CpGP2mWHsZPyIIDRVWW4HwvUOag1xTt1vFhI/76L2nHPWpiSUlQfR8+68eYlkB2b13tWocVh3HNYvMi3+Viq3xDpUjaM2b7q00QWQaj2fNge0r7/zWjdJvhP8KTjPOpRtRBtYbyiFo4rCwgNQjc9Lhg9jwPSX1NoXU8+7KDiP/i4kOgarsKLJ+9rNaS2/T+wti7LWkqrWXLYNj7GUmyTGHLdXYbpHiYxCDXIWPnt/OCOsJs2mIHIQHq2oMo6CjLnIi2YYGXmLh7ajyBIzCL4mPu4vbc1Z5DPOyhcy7+uKv+Ydbwb2HPf+fwVqzzaHUkG"
+}
