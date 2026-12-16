@@ -8,7 +8,15 @@ import type {
   SavedWorkspaceConnection,
 } from '../types/router.types';
 
-const WORKSPACE_STORAGE_KEY = 'netwatch_active_connection_v1';
+// Session-only active workspace connection (intentionally never persisted across app restarts).
+let sessionWorkspaceConnection: SavedWorkspaceConnection | null = null;
+const workspaceListeners = new Set<() => void>();
+
+function notifyWorkspaceListeners() {
+  for (const listener of workspaceListeners) {
+    listener();
+  }
+}
 
 export async function connectToRouterEndpoint(
   payload: RouterConnectionRequest
@@ -52,36 +60,29 @@ export function extractRouterConnectionError(err: unknown): {
 }
 
 export function loadSavedWorkspaceConnection(): SavedWorkspaceConnection | null {
-  try {
-    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedWorkspaceConnection>;
-    if (!parsed.ipAddress) return null;
-    return {
-      ssid: parsed.ssid ?? null,
-      ipAddress: parsed.ipAddress,
-      subnetCidr: parsed.subnetCidr ?? null,
-      adapterType: parsed.adapterType ?? 'generic',
-      authenticated: Boolean(parsed.authenticated),
-      lastConnectedAt: parsed.lastConnectedAt ?? new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
+  return sessionWorkspaceConnection;
 }
 
-export function saveWorkspaceConnection(connection: SavedWorkspaceConnection) {
-  try {
-    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(connection));
-  } catch {
-    // Ignore storage quota issues
-  }
+export function saveWorkspaceConnection(connection: SavedWorkspaceConnection): void {
+  sessionWorkspaceConnection = {
+    ssid: connection.ssid ?? null,
+    ipAddress: connection.ipAddress,
+    subnetCidr: connection.subnetCidr ?? null,
+    adapterType: connection.adapterType ?? 'generic',
+    authenticated: Boolean(connection.authenticated),
+    lastConnectedAt: connection.lastConnectedAt ?? new Date().toISOString(),
+  };
+  notifyWorkspaceListeners();
 }
 
-export function clearSavedWorkspaceConnection() {
-  try {
-    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
+export function clearSavedWorkspaceConnection(): void {
+  sessionWorkspaceConnection = null;
+  notifyWorkspaceListeners();
+}
+
+export function subscribeWorkspaceConnection(listener: () => void): () => void {
+  workspaceListeners.add(listener);
+  return () => {
+    workspaceListeners.delete(listener);
+  };
 }

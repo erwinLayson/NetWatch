@@ -1,37 +1,31 @@
-import { desc, eq, gte, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { NetworkOverview, RouterCapabilities, RouterStatus } from '@netwatch/shared';
 import { db } from '../db/index.js';
-import {
-  agentInstances,
-  devices,
-  networkConfigurations,
-  networkMetrics,
-  routers,
-} from '../db/schema/index.js';
+import { agentInstances, networkConfigurations, routers } from '../db/schema/index.js';
+import { serverSession } from '../session/sessionStore.js';
 import { listNetworkEvents } from './event.service.js';
 
 export async function getNetworkOverview(): Promise<NetworkOverview> {
-  const [allDevices, activeAgents, routerRow, recentEvents, latestExternal, latestBandwidth] =
-    await Promise.all([
-      db.select().from(devices).all(),
-      db.select().from(agentInstances).where(eq(agentInstances.status, 'online')).all(),
-      db.select().from(routers).get(),
-      listNetworkEvents({ limit: 10 }),
-      db
-        .select()
-        .from(networkMetrics)
-        .where(eq(networkMetrics.targetType, 'external_dns'))
-        .orderBy(desc(networkMetrics.measuredAt))
-        .limit(5)
-        .all(),
-      db
-        .select()
-        .from(networkMetrics)
-        .where(inArray(networkMetrics.targetType, ['router_wan', 'host_interface']))
-        .orderBy(desc(networkMetrics.measuredAt))
-        .limit(1)
-        .get(),
-    ]);
+  const [registeredAgents, savedRouterRow, recentEvents] = await Promise.all([
+    db.select().from(agentInstances).all(),
+    db.select().from(routers).get(),
+    listNetworkEvents({ limit: 10 }),
+  ]);
+
+  const allDevices = serverSession.devices;
+  const activeAgentsCount = registeredAgents.filter(
+    (agent) => !agent.isRevoked && serverSession.agentRuntimeById.get(agent.id)?.status === 'online'
+  ).length;
+
+  const latestExternal = serverSession.networkMetrics
+    .filter((m) => m.targetType === 'external_dns')
+    .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+    .slice(0, 5);
+
+  const latestBandwidth =
+    serverSession.networkMetrics
+      .filter((m) => m.targetType === 'router_wan' || m.targetType === 'host_interface')
+      .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0] ?? null;
 
   const onlineDevices = allDevices.filter((d) => d.status === 'online').length;
   const offlineDevices = allDevices.filter((d) => d.status === 'offline').length;
@@ -62,46 +56,63 @@ export async function getNetworkOverview(): Promise<NetworkOverview> {
       : null;
 
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const metrics24h = await db
-    .select({ isReachable: networkMetrics.isReachable })
-    .from(networkMetrics)
-    .where(gte(networkMetrics.measuredAt, since24h))
-    .all();
+  const metrics24h = serverSession.networkMetrics.filter((m) => m.measuredAt >= since24h);
 
   const uptimePercent24h =
     metrics24h.length > 0
       ? Number(
-          (
-            (metrics24h.filter((m) => m.isReachable).length / metrics24h.length) *
-            100
-          ).toFixed(2)
+          ((metrics24h.filter((m) => m.isReachable).length / metrics24h.length) * 100).toFixed(2)
         )
       : null;
 
   let routerStatus: RouterStatus | null = null;
-  if (routerRow) {
+  if (serverSession.activeRouter) {
+    const active = serverSession.activeRouter;
     routerStatus = {
-      id: routerRow.id,
-      name: routerRow.name,
-      brand: routerRow.brand,
-      model: routerRow.model,
-      ipAddress: routerRow.ipAddress,
-      macAddress: routerRow.macAddress,
-      adapterType: routerRow.adapterType,
-      isReachable: routerRow.isReachable,
-      httpAdminReachable: routerRow.httpAdminReachable,
-      httpsAdminReachable: routerRow.httpsAdminReachable,
-      latencyMs: routerRow.lastLatencyMs,
-      lastCheckedAt: routerRow.lastCheckedAt,
-      capabilities: JSON.parse(routerRow.capabilitiesJson) as RouterCapabilities,
+      id: active.id,
+      name: active.name,
+      brand: active.brand,
+      model: active.model,
+      firmwareVersion: active.firmwareVersion,
+      detectedBanner: active.detectedBanner,
+      ipAddress: active.ipAddress,
+      macAddress: active.macAddress,
+      adapterType: active.adapterType,
+      httpPort: active.httpPort,
+      httpsPort: active.httpsPort,
+      hasCredentials: Boolean(savedRouterRow?.encryptedCredentials),
+      isReachable: active.isReachable,
+      httpAdminReachable: active.httpAdminReachable,
+      httpsAdminReachable: active.httpsAdminReachable,
+      latencyMs: active.lastLatencyMs,
+      lastCheckedAt: active.lastCheckedAt,
+      capabilities: active.capabilities,
+      limitationReason: active.limitationReason,
+    };
+  } else if (savedRouterRow) {
+    routerStatus = {
+      id: savedRouterRow.id,
+      name: savedRouterRow.name,
+      brand: savedRouterRow.brand,
+      model: savedRouterRow.model,
+      ipAddress: savedRouterRow.ipAddress,
+      macAddress: savedRouterRow.macAddress,
+      adapterType: savedRouterRow.adapterType,
+      hasCredentials: Boolean(savedRouterRow.encryptedCredentials),
+      isReachable: false,
+      httpAdminReachable: false,
+      httpsAdminReachable: false,
+      latencyMs: null,
+      lastCheckedAt: null,
+      capabilities: JSON.parse(savedRouterRow.capabilitiesJson) as RouterCapabilities,
     };
   }
 
   return {
     internetConnected,
     routerStatus,
-    agentConnected: activeAgents.length > 0,
-    activeAgentCount: activeAgents.length,
+    agentConnected: activeAgentsCount > 0,
+    activeAgentCount: activeAgentsCount,
     totalDevices: allDevices.length,
     onlineDevices,
     offlineDevices,
@@ -135,7 +146,7 @@ export async function updateNetworkConfiguration(input: {
       .update(networkConfigurations)
       .set({
         name: input.name,
-        ssid: input.ssid ?? null,
+        ssid: null,
         gatewayIp: input.gatewayIp,
         subnetCidr: input.subnetCidr,
         dnsServersJson: JSON.stringify(input.dnsServers),
@@ -150,7 +161,7 @@ export async function updateNetworkConfiguration(input: {
     .insert(networkConfigurations)
     .values({
       name: input.name,
-      ssid: input.ssid ?? null,
+      ssid: null,
       gatewayIp: input.gatewayIp,
       subnetCidr: input.subnetCidr,
       dnsServersJson: JSON.stringify(input.dnsServers),
@@ -162,11 +173,8 @@ export async function updateNetworkConfiguration(input: {
 
 export async function getNetworkMetrics(rangeHours = 24) {
   const since = new Date(Date.now() - rangeHours * 60 * 60 * 1000).toISOString();
-  return db
-    .select()
-    .from(networkMetrics)
-    .where(gte(networkMetrics.measuredAt, since))
-    .orderBy(desc(networkMetrics.measuredAt))
-    .limit(1000)
-    .all();
+  return serverSession.networkMetrics
+    .filter((m) => m.measuredAt >= since)
+    .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+    .slice(0, 1000);
 }

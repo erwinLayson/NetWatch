@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Moon, Smartphone, Server, Sun, Wifi } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import {
+  EnsureSessionScanProvider,
+  useSessionScan,
+} from '../../contexts/SessionScanContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useDesktopMenu } from '../../hooks/useDesktopMenu';
 import {
@@ -9,49 +13,45 @@ import {
   setConnectionModeConfig,
   type NetwatchConnectionMode,
 } from '../../lib/connectionMode';
-import {
-  detectLocalNetworkInterfaces,
-  selectPrimaryNetworkInterface,
-} from '../../services/network-interface';
+import { selectPrimaryNetworkInterface } from '../../services/network-interface';
 import {
   connectToRouterEndpoint,
   extractRouterConnectionError,
   forgetSavedRouterCredentials,
-  loadSavedWorkspaceConnection,
-  saveWorkspaceConnection,
 } from '../../services/router-connection';
-import { discoverRouterAtGateway } from '../../services/router-discovery';
-import { scanWifiNetworks } from '../../services/wifi.service';
 import {
   rankAndFilterWifiNetworks,
   summarizeSelectedWifiNetwork,
 } from '../../services/wifi-discovery';
-import type { RouterDiscoveryCandidate } from '../../types/router.types';
-import type {
-  LocalNetworkInterface,
-  WifiNetwork,
-  WifiScanResult,
-} from '../../types/wifi.types';
+import type { WifiNetwork } from '../../types/wifi.types';
 import { RouterAuthForm } from './components/RouterAuthForm';
 import { RouterDiscoveryPanel } from './components/RouterDiscoveryPanel';
 import { WifiNetworkList } from './components/WifiNetworkList';
 
-export function WifiDiscoveryPage() {
+function WifiDiscoveryPageContent() {
   useDesktopMenu();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
+  const {
+    scanResult,
+    scanning,
+    scanError,
+    interfaces,
+    selectedNetwork,
+    candidate,
+    discovering,
+    discoveryError,
+    routerIpInput,
+    activeConnection,
+    setRouterIpInput,
+    performWifiScan,
+    selectWifiNetwork,
+    runRouterDiscovery,
+    setActiveConnection,
+    clearScanResults,
+  } = useSessionScan();
 
-  const [scanResult, setScanResult] = useState<WifiScanResult | null>(null);
-  const [interfaces, setInterfaces] = useState<LocalNetworkInterface[]>([]);
-  const [selectedNetwork, setSelectedNetwork] = useState<WifiNetwork | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [scanning, setScanning] = useState(true);
-
-  const [routerIpInput, setRouterIpInput] = useState('');
-  const [discovering, setDiscovering] = useState(false);
-  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
-  const [candidate, setCandidate] = useState<RouterDiscoveryCandidate | null>(null);
-
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectionMode, setConnectionMode] = useState<NetwatchConnectionMode>(
@@ -67,15 +67,13 @@ export function WifiDiscoveryPage() {
     if (routerIpInput.trim()) {
       void runRouterDiscovery({
         ipAddress: routerIpInput.trim(),
-        ssid: selectedNetwork?.ssid ?? savedConnection?.ssid ?? null,
-        subnetCidr: primaryInterface?.subnetCidr ?? savedConnection?.subnetCidr ?? null,
+        ssid: selectedNetwork?.ssid ?? activeConnection?.ssid ?? null,
+        subnetCidr: primaryInterface?.subnetCidr ?? activeConnection?.subnetCidr ?? null,
         interfaceName: primaryInterface?.name ?? null,
         isConnectedWifiGateway: Boolean(selectedNetwork?.isConnected ?? true),
       });
     }
   };
-
-  const savedConnection = useMemo(() => loadSavedWorkspaceConnection(), []);
 
   const primaryInterface = useMemo(
     () => selectPrimaryNetworkInterface(interfaces, selectedNetwork),
@@ -92,97 +90,21 @@ export function WifiDiscoveryPage() {
     [scanResult, searchQuery]
   );
 
-  const runRouterDiscovery = useCallback(
-    async (params: {
-      ipAddress?: string;
-      ssid?: string | null;
-      subnetCidr?: string | null;
-      interfaceName?: string | null;
-      isConnectedWifiGateway?: boolean;
-    }) => {
-      setDiscovering(true);
-      setDiscoveryError(null);
-      setConnectError(null);
-      try {
-        const result = await discoverRouterAtGateway(params);
-        setCandidate(result);
-        setRouterIpInput(result.ipAddress);
-      } catch (err) {
-        setDiscoveryError(extractRouterConnectionError(err).message);
-      } finally {
-        setDiscovering(false);
-      }
-    },
-    []
-  );
-
-  const performScan = useCallback(
-    async (refresh: boolean) => {
-      setScanning(true);
-      try {
-        const [wifiRes, ifaceList] = await Promise.all([
-          scanWifiNetworks(refresh),
-          detectLocalNetworkInterfaces(),
-        ]);
-        setScanResult(wifiRes);
-        setInterfaces(ifaceList);
-
-        const preferredWifi =
-          wifiRes.connectedNetwork ?? wifiRes.networks[0] ?? null;
-        if (preferredWifi) {
-          setSelectedNetwork(preferredWifi);
-        }
-
-        const primaryIface = selectPrimaryNetworkInterface(ifaceList, preferredWifi);
-        const initialIp =
-          primaryIface?.gatewayIp ?? savedConnection?.ipAddress ?? undefined;
-
-        if (initialIp) {
-          setRouterIpInput(initialIp);
-          void runRouterDiscovery({
-            ipAddress: initialIp,
-            ssid: preferredWifi?.ssid ?? savedConnection?.ssid ?? null,
-            subnetCidr: primaryIface?.subnetCidr ?? savedConnection?.subnetCidr ?? null,
-            interfaceName: primaryIface?.name ?? null,
-            isConnectedWifiGateway: Boolean(preferredWifi?.isConnected ?? true),
-          });
-        }
-      } finally {
-        setScanning(false);
-      }
-    },
-    [runRouterDiscovery, savedConnection]
-  );
-
   useEffect(() => {
-    void performScan(false);
-  }, [performScan]);
+    void performWifiScan(false);
+  }, [performWifiScan]);
 
   const handleSelectNetwork = (network: WifiNetwork) => {
-    setSelectedNetwork(network);
     setConnectError(null);
-
-    if (network.isConnected) {
-      const matched = selectPrimaryNetworkInterface(interfaces, network);
-      if (matched?.gatewayIp) {
-        setRouterIpInput(matched.gatewayIp);
-        void runRouterDiscovery({
-          ipAddress: matched.gatewayIp,
-          ssid: network.ssid,
-          subnetCidr: matched.subnetCidr,
-          interfaceName: matched.name,
-          isConnectedWifiGateway: true,
-        });
-      }
-    }
+    selectWifiNetwork(network);
   };
 
   const handleManualDiscover = () => {
     const trimmed = routerIpInput.trim();
     void runRouterDiscovery({
       ipAddress: trimmed || undefined,
-      ssid: selectedNetwork?.ssid ?? savedConnection?.ssid ?? null,
-      subnetCidr: primaryInterface?.subnetCidr ?? savedConnection?.subnetCidr ?? null,
+      ssid: selectedNetwork?.ssid ?? activeConnection?.ssid ?? null,
+      subnetCidr: primaryInterface?.subnetCidr ?? activeConnection?.subnetCidr ?? null,
       interfaceName: primaryInterface?.name ?? null,
       isConnectedWifiGateway: Boolean(selectedNetwork?.isConnected ?? false),
     });
@@ -201,7 +123,7 @@ export function WifiDiscoveryPage() {
     try {
       const res = await connectToRouterEndpoint({
         ipAddress: candidate.ipAddress,
-        ssid: selectedNetwork?.ssid ?? candidate.ssid ?? savedConnection?.ssid ?? null,
+        ssid: selectedNetwork?.ssid ?? candidate.ssid ?? activeConnection?.ssid ?? null,
         subnetCidr: primaryInterface?.subnetCidr ?? candidate.subnetCidr ?? null,
         macAddress: candidate.macAddress,
         adapterType: candidate.recommendedAdapter,
@@ -211,8 +133,8 @@ export function WifiDiscoveryPage() {
         useSavedCredentials: options.useSavedCredentials,
       });
 
-      saveWorkspaceConnection({
-        ssid: selectedNetwork?.ssid ?? candidate.ssid ?? savedConnection?.ssid ?? null,
+      setActiveConnection({
+        ssid: selectedNetwork?.ssid ?? candidate.ssid ?? activeConnection?.ssid ?? null,
         ipAddress: res.routerStatus.ipAddress,
         subnetCidr: primaryInterface?.subnetCidr ?? candidate.subnetCidr ?? null,
         adapterType: res.routerStatus.adapterType,
@@ -280,14 +202,14 @@ export function WifiDiscoveryPage() {
                 </>
               )}
             </button>
-            {savedConnection ? (
+            {activeConnection ? (
               <button
                 type="button"
                 onClick={() => navigate('/overview')}
                 className="inline-flex max-w-[145px] shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 sm:max-w-[230px]"
               >
                 <span className="truncate">
-                  Dashboard ({savedConnection.ssid || savedConnection.ipAddress})
+                  Dashboard ({activeConnection.ssid || activeConnection.ipAddress})
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
@@ -319,12 +241,18 @@ export function WifiDiscoveryPage() {
             <WifiNetworkList
               scanResult={scanResult}
               scanning={scanning}
+              scanError={scanError}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               filteredNetworks={filteredNetworks}
               selectedNetwork={selectedNetwork}
               onSelectNetwork={handleSelectNetwork}
-              onRefreshScan={() => void performScan(true)}
+              onRefreshScan={() => void performWifiScan(true)}
+              onClearScan={() => {
+                setConnectError(null);
+                setSearchQuery('');
+                void clearScanResults();
+              }}
             />
           </div>
 
@@ -352,5 +280,13 @@ export function WifiDiscoveryPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export function WifiDiscoveryPage() {
+  return (
+    <EnsureSessionScanProvider>
+      <WifiDiscoveryPageContent />
+    </EnsureSessionScanProvider>
   );
 }

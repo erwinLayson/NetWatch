@@ -72,15 +72,26 @@ export function startStandaloneMonitorRunner(): () => void {
     document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
-  return () => {
+  const cleanup = () => {
     started = false;
     unsubscribeMode();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', cleanup);
+      window.removeEventListener('beforeunload', cleanup);
     }
     if (discoveryTimer) clearInterval(discoveryTimer);
     if (monitoringTimer) clearInterval(monitoringTimer);
     discoveryTimer = null;
     monitoringTimer = null;
   };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('beforeunload', cleanup);
+  }
+
+  return cleanup;
 }

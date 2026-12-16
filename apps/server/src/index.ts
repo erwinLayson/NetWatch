@@ -7,6 +7,7 @@ import { seedDatabase } from './db/seed.js';
 import { initializeSocketServer } from './sockets/index.js';
 import { startAgentWatchdogJob } from './jobs/agentWatchdog.job.js';
 import { startMaintenanceJobs } from './jobs/maintenance.job.js';
+import { clearServerSessionStore } from './session/sessionStore.js';
 import { logger } from './utils/logger.js';
 
 async function bootstrap() {
@@ -32,6 +33,7 @@ async function bootstrap() {
     logger.info('Shutting down NetWatch server');
     clearInterval(watchdogTimer);
     maintenanceTask.stop();
+    clearServerSessionStore();
     httpServer.close(() => {
       closeDatabase();
       process.exit(0);

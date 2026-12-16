@@ -31,11 +31,14 @@ import {
   standaloneProcessDiscoveryBatch,
 } from './lanEngine';
 import {
+  buildSessionRouterRowFromSaved,
   encryptLocalCredentials,
+  getSavedRouterConfig,
   getStandaloneState,
   hasStandaloneCredentials,
   mutateStandaloneState,
   resolveStandaloneRouterCredentials,
+  savePersistentRouterConfig,
   setStandaloneEphemeralCredentials,
 } from './storage';
 
@@ -176,14 +179,20 @@ export async function standaloneDiscoverRouterGateway(
   });
 
   const matchedDevice = state.devices.find((d) => d.currentIp === targetIp);
-  const existingRouter = state.router?.ipAddress === targetIp ? state.router : null;
+  const savedConfig = getSavedRouterConfig();
+  const existingRouter =
+    state.router?.ipAddress === targetIp
+      ? state.router
+      : savedConfig && savedConfig.ipAddress === targetIp
+        ? buildSessionRouterRowFromSaved(savedConfig)
+        : null;
 
   return {
     ipAddress: targetIp,
     macAddress: matchedDevice?.macAddress ?? existingRouter?.macAddress ?? null,
-    subnetCidr: options.subnetCidr ?? state.networkConfig?.subnetCidr ?? null,
+    subnetCidr: options.subnetCidr ?? null,
     interfaceName: options.interfaceName ?? null,
-    ssid: options.ssid ?? state.networkConfig?.ssid ?? null,
+    ssid: options.ssid ?? null,
     isConnectedWifiGateway: options.isConnectedWifiGateway ?? true,
     isReachable,
     httpAdminReachable,
@@ -261,11 +270,33 @@ export async function standaloneConnectToRouter(
   }
 
   const state = await getStandaloneState();
-  const existingRow = state.router;
+  const savedForTarget = getSavedRouterConfig();
+  const existingRow =
+    state.router ??
+    (savedForTarget && savedForTarget.ipAddress === request.ipAddress
+      ? buildSessionRouterRowFromSaved(savedForTarget)
+      : null);
   const targetAdapterType = request.adapterType || candidate.recommendedAdapter;
-  const normalizedMac = normalizeMacAddress(
-    request.macAddress ?? candidate.macAddress ?? existingRow?.macAddress ?? null
+  const isDifferentRouterOrSsid = Boolean(
+    (state.router && state.router.ipAddress !== request.ipAddress) ||
+      (state.networkConfig?.ssid && request.ssid && state.networkConfig.ssid !== request.ssid) ||
+      (state.devices.length > 0 &&
+        state.networkConfig?.gatewayIp &&
+        state.networkConfig.gatewayIp !== request.ipAddress)
   );
+  const normalizedMac = normalizeMacAddress(
+    request.macAddress ?? candidate.macAddress ?? (isDifferentRouterOrSsid ? null : existingRow?.macAddress ?? null)
+  );
+
+  if (isDifferentRouterOrSsid) {
+    await mutateStandaloneState((st) => {
+      st.devices = [];
+      st.deviceConnections = [];
+      st.networkMetrics = [];
+      st.networkEvents = [];
+      st.deviceRules = [];
+    });
+  }
 
   let effectiveCreds: { username?: string; password: string } | null = null;
   let authenticated = false;
@@ -313,7 +344,7 @@ export async function standaloneConnectToRouter(
             discoveryMethod: 'router_dhcp',
             seenAt: d.lastSeenAt,
           })),
-          { markAbsentAsOffline: false }
+          { replaceAll: true }
         );
         discoveredDevicesCount = ingested.createdCount + ingested.updatedCount;
       }
@@ -391,7 +422,7 @@ export async function standaloneConnectToRouter(
     st.router = {
       id,
       name: displayName,
-      brand: candidate.detectedBrand ?? st.router?.brand ?? null,
+      brand: candidate.detectedBrand ?? null,
       model: candidate.detectedModel,
       firmwareVersion: candidate.detectedFirmware,
       detectedBanner: candidate.detectedBanner,
@@ -434,6 +465,23 @@ export async function standaloneConnectToRouter(
     return st.router;
   });
 
+  if (encryptedCredentials) {
+    savePersistentRouterConfig({
+      id: savedRouter.id,
+      name: savedRouter.name,
+      brand: savedRouter.brand,
+      model: savedRouter.model,
+      firmwareVersion: savedRouter.firmwareVersion,
+      ipAddress: savedRouter.ipAddress,
+      macAddress: savedRouter.macAddress,
+      adapterType: savedRouter.adapterType,
+      httpPort: savedRouter.httpPort,
+      httpsPort: savedRouter.httpsPort,
+      encryptedCredentials,
+      updatedAt: now,
+    });
+  }
+
   if (authenticated && effectiveCreds && !encryptedCredentials) {
     setStandaloneEphemeralCredentials(savedRouter.id, effectiveCreds);
   } else {
@@ -467,6 +515,7 @@ export async function standaloneConnectToRouter(
 }
 
 export async function standaloneForgetRouterCredentials(): Promise<RouterStatus> {
+  savePersistentRouterConfig(null);
   const status = await mutateStandaloneState((state) => {
     if (!state.router) {
       throw new StandaloneApiError(404, 'ROUTER_NOT_CONFIGURED', 'No router is configured');
@@ -662,6 +711,21 @@ export async function standaloneUpdateRouterConfig(updates: {
     }
 
     return state.router;
+  });
+
+  savePersistentRouterConfig({
+    id: saved.id,
+    name: saved.name,
+    brand: saved.brand,
+    model: saved.model,
+    firmwareVersion: saved.firmwareVersion,
+    ipAddress: saved.ipAddress,
+    macAddress: saved.macAddress,
+    adapterType: saved.adapterType,
+    httpPort: saved.httpPort,
+    httpsPort: saved.httpsPort,
+    encryptedCredentials: saved.encryptedCredentials,
+    updatedAt: saved.updatedAt,
   });
 
   await appendAuditLog('router.update_config', 'router', String(saved.id), 'success', {

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { updateNetworkConfigSchema } from '@netwatch/shared';
 import {
   bandwidthController,
+  clearSessionController,
   configurationController,
   metricsController,
   overviewController,
@@ -28,3 +29,4 @@ networkRouter.get('/uptime', uptimeController);
 networkRouter.get('/bandwidth', bandwidthController);
 networkRouter.get('/wifi-scan', wifiScanController);
 networkRouter.get('/interfaces', localInterfacesController);
+networkRouter.delete('/session', clearSessionController);

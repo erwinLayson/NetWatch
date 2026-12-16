@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { ArrowLeftRight, Moon, Sun, Wifi, X } from 'lucide-react';
 import { useSocket } from '../contexts/SocketContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { loadSavedWorkspaceConnection } from '../services/router-connection';
+import {
+  loadSavedWorkspaceConnection,
+  subscribeWorkspaceConnection,
+} from '../services/router-connection';
 import { SIDEBAR_NAV_ITEMS } from './navItems';
 
 interface SidebarNavProps {
@@ -13,7 +17,13 @@ interface SidebarNavProps {
 export function SidebarNav({ onNavigate, onClose }: SidebarNavProps) {
   const { isConnected, mode } = useSocket();
   const { theme, toggleTheme } = useTheme();
-  const activeConnection = loadSavedWorkspaceConnection();
+  const [activeConnection, setActiveConnection] = useState(() => loadSavedWorkspaceConnection());
+
+  useEffect(() => {
+    return subscribeWorkspaceConnection(() => {
+      setActiveConnection(loadSavedWorkspaceConnection());
+    });
+  }, []);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

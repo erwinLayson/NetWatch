@@ -80,6 +80,34 @@ export interface StandaloneMonitoringSettings {
   retentionDays: number;
 }
 
+export interface StandaloneSavedRouterConfig {
+  id: number;
+  name: string;
+  brand: string | null;
+  model: string | null;
+  firmwareVersion: string | null;
+  ipAddress: string;
+  macAddress: string | null;
+  adapterType: string;
+  httpPort: number;
+  httpsPort: number;
+  encryptedCredentials: string | null;
+  updatedAt: string;
+}
+
+interface StandalonePersistentSettingsSnapshot {
+  version: number;
+  monitoringSettings: StandaloneMonitoringSettings;
+  networkDefaults: {
+    name: string;
+    gatewayIp: string;
+    subnetCidr: string;
+    dnsServersJson: string;
+    updatedAt: string;
+  };
+  savedRouterConfig: StandaloneSavedRouterConfig | null;
+}
+
 export interface StandaloneDatabaseState {
   version: number;
   devices: StandaloneDeviceRow[];
@@ -101,20 +129,103 @@ export interface StandaloneDatabaseState {
   };
 }
 
-const IDB_NAME = 'netwatch_standalone_db_v1';
-const IDB_STORE = 'state';
-const IDB_STATE_KEY = 'snapshot';
-const LS_FALLBACK_KEY = 'netwatch_standalone_snapshot_v1';
+const SETTINGS_STORAGE_KEY = 'netwatch_standalone_settings_v1';
 const CRYPTO_KEY_STORAGE = 'netwatch_standalone_aes_key_v1';
 
 const ephemeralCredentialsMap = new Map<number, { username?: string; password: string }>();
 
 let memoryState: StandaloneDatabaseState | null = null;
-let loadPromise: Promise<StandaloneDatabaseState> | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
+let sessionEpoch = 1;
+
+function defaultMonitoringSettings(): StandaloneMonitoringSettings {
+  return {
+    discoveryIntervalSec: DEFAULT_MONITORING_INTERVALS.discoveryIntervalSec,
+    availabilityIntervalSec: DEFAULT_MONITORING_INTERVALS.availabilityIntervalSec,
+    heartbeatIntervalSec: DEFAULT_MONITORING_INTERVALS.heartbeatIntervalSec,
+    consecutiveFailuresForOffline: DEFAULT_MONITORING_INTERVALS.consecutiveFailuresForOffline,
+    externalTargets: ['1.1.1.1', '8.8.8.8'],
+    retentionDays: 30,
+  };
+}
+
+function defaultCapabilities(): RouterCapabilities {
+  return {
+    deviceDiscovery: false,
+    dhcpClients: false,
+    snmp: false,
+    bandwidthMonitoring: false,
+    perDeviceBandwidth: false,
+    deviceBlocking: false,
+    deviceUnblocking: false,
+  };
+}
+
+function readPersistentSettings(): StandalonePersistentSettingsSnapshot | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as StandalonePersistentSettingsSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistentSettings(snapshot: StandalonePersistentSettingsSnapshot): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors in restricted environments
+  }
+}
+
+export function getSavedRouterConfig(): StandaloneSavedRouterConfig | null {
+  return readPersistentSettings()?.savedRouterConfig ?? null;
+}
+
+export function savePersistentRouterConfig(config: StandaloneSavedRouterConfig | null): void {
+  const existing = readPersistentSettings();
+  const base = createInitialStandaloneState();
+  writePersistentSettings({
+    version: 1,
+    monitoringSettings: existing?.monitoringSettings ?? base.monitoringSettings,
+    networkDefaults: existing?.networkDefaults ?? {
+      name: base.networkConfig?.name ?? 'Mobile WiFi LAN',
+      gatewayIp: base.networkConfig?.gatewayIp ?? '192.168.0.1',
+      subnetCidr: base.networkConfig?.subnetCidr ?? '192.168.0.0/24',
+      dnsServersJson: base.networkConfig?.dnsServersJson ?? JSON.stringify(['8.8.8.8', '1.1.1.1']),
+      updatedAt: new Date().toISOString(),
+    },
+    savedRouterConfig: config,
+  });
+}
+
+export function persistStandaloneConfigFromState(state: StandaloneDatabaseState): void {
+  const existing = readPersistentSettings();
+  writePersistentSettings({
+    version: 1,
+    monitoringSettings: state.monitoringSettings,
+    networkDefaults: {
+      name: state.networkConfig?.name ?? 'Mobile WiFi LAN',
+      gatewayIp: state.networkConfig?.gatewayIp ?? '192.168.0.1',
+      subnetCidr: state.networkConfig?.subnetCidr ?? '192.168.0.0/24',
+      dnsServersJson: state.networkConfig?.dnsServersJson ?? JSON.stringify(['8.8.8.8', '1.1.1.1']),
+      updatedAt: state.networkConfig?.updatedAt ?? new Date().toISOString(),
+    },
+    savedRouterConfig: existing?.savedRouterConfig ?? null,
+  });
+}
 
 export function createInitialStandaloneState(): StandaloneDatabaseState {
   const now = new Date().toISOString();
+  const persisted = readPersistentSettings();
+  const monitoring = {
+    ...defaultMonitoringSettings(),
+    ...(persisted?.monitoringSettings ?? {}),
+  };
+
   return {
     version: 1,
     devices: [],
@@ -122,27 +233,21 @@ export function createInitialStandaloneState(): StandaloneDatabaseState {
     router: null,
     networkConfig: {
       id: 1,
-      name: 'Mobile WiFi LAN',
+      name: persisted?.networkDefaults?.name ?? 'Mobile WiFi LAN',
       ssid: null,
-      gatewayIp: '192.168.0.1',
-      subnetCidr: '192.168.0.0/24',
-      dnsServersJson: JSON.stringify(['8.8.8.8', '1.1.1.1']),
+      gatewayIp: persisted?.networkDefaults?.gatewayIp ?? '192.168.0.1',
+      subnetCidr: persisted?.networkDefaults?.subnetCidr ?? '192.168.0.0/24',
+      dnsServersJson:
+        persisted?.networkDefaults?.dnsServersJson ?? JSON.stringify(['8.8.8.8', '1.1.1.1']),
       routerId: null,
       isActive: true,
-      updatedAt: now,
+      updatedAt: persisted?.networkDefaults?.updatedAt ?? now,
     },
     networkMetrics: [],
     networkEvents: [],
     auditLogs: [],
     deviceRules: [],
-    monitoringSettings: {
-      discoveryIntervalSec: DEFAULT_MONITORING_INTERVALS.discoveryIntervalSec,
-      availabilityIntervalSec: DEFAULT_MONITORING_INTERVALS.availabilityIntervalSec,
-      heartbeatIntervalSec: DEFAULT_MONITORING_INTERVALS.heartbeatIntervalSec,
-      consecutiveFailuresForOffline: DEFAULT_MONITORING_INTERVALS.consecutiveFailuresForOffline,
-      externalTargets: ['1.1.1.1', '8.8.8.8'],
-      retentionDays: 30,
-    },
+    monitoringSettings: monitoring,
     nextIds: {
       device: 1,
       connection: 1,
@@ -154,103 +259,15 @@ export function createInitialStandaloneState(): StandaloneDatabaseState {
   };
 }
 
-function hasIndexedDb(): boolean {
-  return typeof indexedDB !== 'undefined';
-}
-
-function openIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function readIdbSnapshot(): Promise<StandaloneDatabaseState | null> {
-  if (!hasIndexedDb()) return null;
-  try {
-    const db = await openIdb();
-    return await new Promise<StandaloneDatabaseState | null>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
-      const getReq = store.get(IDB_STATE_KEY);
-      getReq.onsuccess = () => resolve((getReq.result as StandaloneDatabaseState | undefined) ?? null);
-      getReq.onerror = () => reject(getReq.error);
-      tx.oncomplete = () => db.close();
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function writeIdbSnapshot(state: StandaloneDatabaseState): Promise<void> {
-  if (hasIndexedDb()) {
-    try {
-      const db = await openIdb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        const store = tx.objectStore(IDB_STORE);
-        const putReq = store.put(state, IDB_STATE_KEY);
-        putReq.onsuccess = () => resolve();
-        putReq.onerror = () => reject(putReq.error);
-        tx.oncomplete = () => db.close();
-      });
-      return;
-    } catch {
-      // Fallback to localStorage below
-    }
-  }
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state));
-    }
-  } catch {
-    // Ignore storage quota issues in restricted environments
-  }
-}
-
-function readLocalStorageFallback(): StandaloneDatabaseState | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(LS_FALLBACK_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as StandaloneDatabaseState;
-  } catch {
-    return null;
-  }
+export function getStandaloneSessionEpoch(): number {
+  return sessionEpoch;
 }
 
 export async function getStandaloneState(): Promise<StandaloneDatabaseState> {
-  if (memoryState) return memoryState;
-  if (!loadPromise) {
-    loadPromise = (async () => {
-      const loaded = (await readIdbSnapshot()) ?? readLocalStorageFallback();
-      const initial = createInitialStandaloneState();
-      memoryState = loaded
-        ? {
-            ...initial,
-            ...loaded,
-            monitoringSettings: {
-              ...initial.monitoringSettings,
-              ...(loaded.monitoringSettings ?? {}),
-            },
-            nextIds: {
-              ...initial.nextIds,
-              ...(loaded.nextIds ?? {}),
-            },
-          }
-        : initial;
-      return memoryState;
-    })();
+  if (!memoryState) {
+    memoryState = createInitialStandaloneState();
   }
-  return loadPromise;
+  return memoryState;
 }
 
 export async function mutateStandaloneState<T>(
@@ -258,9 +275,7 @@ export async function mutateStandaloneState<T>(
 ): Promise<T> {
   const result = writeQueue.then(async () => {
     const state = await getStandaloneState();
-    const out = await mutator(state);
-    await writeIdbSnapshot(state);
-    return out;
+    return await mutator(state);
   });
   writeQueue = result.then(
     () => undefined,
@@ -269,17 +284,82 @@ export async function mutateStandaloneState<T>(
   return result;
 }
 
+/**
+ * Clear all temporary session scan results, discovered devices, metrics, and events in memory
+ * while preserving legitimate persistent application settings and saved router credentials.
+ */
+export async function clearStandaloneSessionData(): Promise<void> {
+  sessionEpoch += 1;
+  await mutateStandaloneState((state) => {
+    const now = new Date().toISOString();
+    state.devices = [];
+    state.deviceConnections = [];
+    state.networkMetrics = [];
+    state.networkEvents = [];
+    state.auditLogs = [];
+    state.deviceRules = [];
+    state.router = null;
+    if (state.networkConfig) {
+      state.networkConfig.ssid = null;
+      state.networkConfig.routerId = null;
+      state.networkConfig.updatedAt = now;
+    }
+    state.nextIds = {
+      device: 1,
+      connection: 1,
+      metric: 1,
+      event: 1,
+      audit: 1,
+      rule: 1,
+    };
+  });
+}
+
+export function resetStandaloneMemoryOnlyForTest(): void {
+  sessionEpoch += 1;
+  memoryState = null;
+  ephemeralCredentialsMap.clear();
+}
+
 export async function resetStandaloneStateForTests(): Promise<void> {
-  memoryState = createInitialStandaloneState();
-  loadPromise = Promise.resolve(memoryState);
+  sessionEpoch += 1;
+  memoryState = null;
   ephemeralCredentialsMap.clear();
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(LS_FALLBACK_KEY);
+      localStorage.removeItem(SETTINGS_STORAGE_KEY);
     }
   } catch {
     // Ignore
   }
+  memoryState = createInitialStandaloneState();
+}
+
+export function buildSessionRouterRowFromSaved(
+  saved: StandaloneSavedRouterConfig
+): StandaloneRouterRow {
+  return {
+    id: saved.id,
+    name: saved.name,
+    brand: saved.brand,
+    model: saved.model,
+    firmwareVersion: saved.firmwareVersion,
+    detectedBanner: null,
+    ipAddress: saved.ipAddress,
+    macAddress: saved.macAddress,
+    adapterType: saved.adapterType,
+    httpPort: saved.httpPort,
+    httpsPort: saved.httpsPort,
+    encryptedCredentials: saved.encryptedCredentials,
+    capabilities: defaultCapabilities(),
+    isReachable: false,
+    httpAdminReachable: false,
+    httpsAdminReachable: false,
+    lastLatencyMs: null,
+    lastCheckedAt: null,
+    limitationReason: null,
+    updatedAt: saved.updatedAt,
+  };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -387,17 +467,32 @@ export function setStandaloneEphemeralCredentials(
 }
 
 export async function resolveStandaloneRouterCredentials(
-  router: StandaloneRouterRow | null
+  router: Pick<StandaloneRouterRow, 'id' | 'ipAddress' | 'encryptedCredentials'> | null
 ): Promise<{ username?: string; password: string } | null> {
-  if (!router) return null;
-  const mem = ephemeralCredentialsMap.get(router.id);
-  if (mem?.password) return mem;
-  return decryptLocalCredentials(router.encryptedCredentials);
+  if (router) {
+    const mem = ephemeralCredentialsMap.get(router.id);
+    if (mem?.password) return mem;
+    if (router.encryptedCredentials) {
+      return decryptLocalCredentials(router.encryptedCredentials);
+    }
+  }
+  const saved = getSavedRouterConfig();
+  if (saved && (!router || saved.ipAddress === router.ipAddress) && saved.encryptedCredentials) {
+    return decryptLocalCredentials(saved.encryptedCredentials);
+  }
+  return null;
 }
 
-export function hasStandaloneCredentials(router: StandaloneRouterRow | null): boolean {
-  if (!router) return false;
-  return Boolean(router.encryptedCredentials || ephemeralCredentialsMap.get(router.id)?.password);
+export function hasStandaloneCredentials(
+  router: Pick<StandaloneRouterRow, 'id' | 'ipAddress' | 'encryptedCredentials'> | null
+): boolean {
+  if (router && (router.encryptedCredentials || ephemeralCredentialsMap.get(router.id)?.password)) {
+    return true;
+  }
+  const saved = getSavedRouterConfig();
+  return Boolean(
+    saved && (!router || saved.ipAddress === router.ipAddress) && saved.encryptedCredentials
+  );
 }
 
 export async function exportStandaloneBackupJson(): Promise<string> {
@@ -435,7 +530,7 @@ export async function importStandaloneBackupJson(rawJson: string): Promise<{
   }
 
   const imported = parsed.state;
-  return mutateStandaloneState((state) => {
+  const summary = await mutateStandaloneState((state) => {
     const base = createInitialStandaloneState();
     state.devices = Array.isArray(imported.devices) ? imported.devices : [];
     state.deviceConnections = Array.isArray(imported.deviceConnections)
@@ -455,9 +550,11 @@ export async function importStandaloneBackupJson(rawJson: string): Promise<{
       ...base.nextIds,
       ...(imported.nextIds ?? {}),
     };
+    persistStandaloneConfigFromState(state);
     return {
       devicesImported: state.devices.length,
       eventsImported: state.networkEvents.length,
     };
   });
+  return summary;
 }

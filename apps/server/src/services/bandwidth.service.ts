@@ -1,7 +1,7 @@
-import { asc, gte, inArray } from 'drizzle-orm';
 import type { RouterCapabilities } from '@netwatch/shared';
 import { db } from '../db/index.js';
-import { networkMetrics, routers } from '../db/schema/index.js';
+import { routers } from '../db/schema/index.js';
+import { serverSession } from '../session/sessionStore.js';
 
 export function sumCounterDeltas(
   samples: Array<{ rxBytes: number | null; txBytes: number | null }>
@@ -34,28 +34,13 @@ export async function getBandwidthAnalytics(rangeMinutes = 1440) {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [windowRows, rows30d, routerRow] = await Promise.all([
-    db
-      .select()
-      .from(networkMetrics)
-      .where(inArray(networkMetrics.targetType, ['router_wan', 'host_interface']))
-      .orderBy(asc(networkMetrics.measuredAt))
-      .all(),
-    db
-      .select({
-        targetType: networkMetrics.targetType,
-        rxBytes: networkMetrics.rxBytes,
-        txBytes: networkMetrics.txBytes,
-        measuredAt: networkMetrics.measuredAt,
-      })
-      .from(networkMetrics)
-      .where(gte(networkMetrics.measuredAt, since30d))
-      .orderBy(asc(networkMetrics.measuredAt))
-      .all(),
-    db.select().from(routers).get(),
-  ]);
+  const bandwidthRows = serverSession.networkMetrics
+    .filter((r) => r.targetType === 'router_wan' || r.targetType === 'host_interface')
+    .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
 
-  const filteredWindow = windowRows.filter((r) => r.measuredAt >= sinceWindow);
+  const filteredWindow = bandwidthRows.filter((r) => r.measuredAt >= sinceWindow);
+  const rows30d = bandwidthRows.filter((r) => r.measuredAt >= since30d);
+
   const hasRouterWan = filteredWindow.some((r) => r.targetType === 'router_wan');
   const activeType = hasRouterWan ? 'router_wan' : 'host_interface';
   const activeSeries = filteredWindow.filter((r) => r.targetType === activeType);
@@ -67,9 +52,12 @@ export async function getBandwidthAnalytics(rangeMinutes = 1440) {
   const monthlyTotals = sumCounterDeltas(traffic30d);
   const dailyTotals = sumCounterDeltas(traffic30d.filter((r) => r.measuredAt >= since24h));
 
-  const routerCapabilities = routerRow
-    ? (JSON.parse(routerRow.capabilitiesJson) as RouterCapabilities)
-    : null;
+  const savedRouterRow = await db.select().from(routers).get();
+  const routerCapabilities = serverSession.activeRouter
+    ? serverSession.activeRouter.capabilities
+    : savedRouterRow
+      ? (JSON.parse(savedRouterRow.capabilitiesJson) as RouterCapabilities)
+      : null;
 
   const coverage: 'router_wan' | 'host_interface' | 'unavailable' =
     activeSeries.length === 0 ? 'unavailable' : hasRouterWan ? 'router_wan' : 'host_interface';

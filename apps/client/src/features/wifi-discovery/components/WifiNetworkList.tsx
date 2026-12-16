@@ -1,4 +1,4 @@
-import { Lock, LockOpen, RefreshCw, Search, ShieldCheck, Settings2, Wifi, WifiOff } from 'lucide-react';
+import { Lock, LockOpen, RefreshCw, Search, ShieldCheck, Settings2, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { StatusBadge } from '../../../components/StatusBadge';
 import {
   isTauriMobile,
@@ -14,23 +14,27 @@ import type { WifiNetwork, WifiScanResult } from '../../../types/wifi.types';
 interface WifiNetworkListProps {
   scanResult: WifiScanResult | null;
   scanning: boolean;
+  scanError?: string | null;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   filteredNetworks: WifiNetwork[];
   selectedNetwork: WifiNetwork | null;
   onSelectNetwork: (network: WifiNetwork) => void;
   onRefreshScan: () => void;
+  onClearScan?: () => void;
 }
 
 export function WifiNetworkList({
   scanResult,
   scanning,
+  scanError,
   searchQuery,
   onSearchChange,
   filteredNetworks,
   selectedNetwork,
   onSelectNetwork,
   onRefreshScan,
+  onClearScan,
 }: WifiNetworkListProps) {
   const mobileMode = isTauriMobile();
 
@@ -92,18 +96,39 @@ export function WifiNetworkList({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onRefreshScan}
-          disabled={scanning}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
-          {scanning ? 'Scanning...' : 'Refresh Scan'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onClearScan && (scanResult || selectedNetwork) ? (
+            <button
+              type="button"
+              onClick={onClearScan}
+              aria-label="Clear WiFi scan results"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Clear
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onRefreshScan}
+            disabled={scanning}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Scanning...' : 'Refresh Scan'}
+          </button>
+        </div>
       </div>
 
       <div className="p-5">
+        {scanError ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+          >
+            {scanError}
+          </div>
+        ) : null}
         {statusBanner}
 
         <div className="relative mb-3">

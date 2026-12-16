@@ -1,11 +1,17 @@
-import { eq, isNull, and } from 'drizzle-orm';
 import {
   DEFAULT_MONITORING_INTERVALS,
   SOCKET_EVENTS,
   normalizeMacAddress,
+  type DeviceStatus,
+  type DeviceType,
+  type DiscoveryMethod,
+  type NetworkDevice,
 } from '@netwatch/shared';
-import { db } from '../db/index.js';
-import { deviceConnections, devices, networkEvents } from '../db/schema/index.js';
+import {
+  pushSessionNetworkEvent,
+  serverSession,
+  type SessionDeviceRow,
+} from '../session/sessionStore.js';
 import { getSocketServer } from '../sockets/index.js';
 import { getMonitoringSettings } from './settings.service.js';
 
@@ -13,6 +19,7 @@ export interface DiscoveryBatchInput {
   agentId: string;
   subnetCidr?: string;
   gatewayIp?: string | null;
+  replaceAll?: boolean;
   devices: Array<{
     macAddress?: string | null;
     tempIdentifier?: string | null;
@@ -26,6 +33,28 @@ export interface DiscoveryBatchInput {
   }>;
 }
 
+function toPublicDevice(row: SessionDeviceRow): NetworkDevice {
+  return {
+    id: row.id,
+    macAddress: row.macAddress,
+    tempIdentifier: row.tempIdentifier,
+    currentIp: row.currentIp,
+    hostname: row.hostname,
+    customName: row.customName,
+    manufacturer: row.manufacturer,
+    deviceType: row.deviceType,
+    status: row.status,
+    isTrusted: row.isTrusted,
+    isBlocked: row.isBlocked,
+    discoveryMethod: row.discoveryMethod,
+    notes: row.notes,
+    firstSeenAt: row.firstSeenAt,
+    lastSeenAt: row.lastSeenAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
 export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
   const settings = await getMonitoringSettings();
   const offlineThreshold: number =
@@ -34,231 +63,295 @@ export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
 
   let createdCount = 0;
   let updatedCount = 0;
-  const newlyDiscovered: Array<typeof devices.$inferSelect> = [];
-  const cameOnline: Array<typeof devices.$inferSelect> = [];
-  const wentOffline: Array<typeof devices.$inferSelect> = [];
-
+  const newlyDiscovered: NetworkDevice[] = [];
+  const cameOnline: NetworkDevice[] = [];
+  const wentOffline: NetworkDevice[] = [];
   const seenDeviceIds = new Set<number>();
+  const now = new Date().toISOString();
 
-  db.transaction((tx) => {
-    const now = new Date().toISOString();
+  if (payload.replaceAll) {
+    const previousByMac = new Map<string, SessionDeviceRow>();
+    const previousByTemp = new Map<string, SessionDeviceRow>();
+    for (const dev of serverSession.devices) {
+      if (dev.macAddress) previousByMac.set(dev.macAddress, dev);
+      if (dev.tempIdentifier) previousByTemp.set(dev.tempIdentifier, dev);
+    }
 
+    const nextDevices: SessionDeviceRow[] = [];
     for (const item of payload.devices) {
       const normalizedMac = normalizeMacAddress(item.macAddress);
-      const fallbackTempId = item.tempIdentifier ?? (item.ipAddress ? `ip:${item.ipAddress}` : null);
+      const fallbackTempId =
+        item.tempIdentifier ?? (item.ipAddress ? `ip:${item.ipAddress}` : null);
 
-      // 1. Primary lookup by normalized MAC address
-      let existing = normalizedMac
-        ? tx.select().from(devices).where(eq(devices.macAddress, normalizedMac)).get()
+      let existingInBatch = normalizedMac
+        ? nextDevices.find((d) => d.macAddress === normalizedMac)
         : undefined;
-
-      // 2. Fallback lookup by temporary identifier (e.g. ip:192.168.0.x) to upgrade without duplicating
-      if (!existing && fallbackTempId) {
-        existing = tx
-          .select()
-          .from(devices)
-          .where(eq(devices.tempIdentifier, fallbackTempId))
-          .get();
+      if (!existingInBatch && fallbackTempId) {
+        existingInBatch = nextDevices.find((d) => d.tempIdentifier === fallbackTempId);
+      }
+      if (!existingInBatch && normalizedMac && item.ipAddress) {
+        existingInBatch = nextDevices.find((d) => d.tempIdentifier === `ip:${item.ipAddress}`);
       }
 
-      // 3. Also check if an un-MAC'd temp record exists for this IP when a MAC is now discovered
+      if (existingInBatch) {
+        const upgradedMac = normalizedMac ?? existingInBatch.macAddress;
+        existingInBatch.macAddress = upgradedMac;
+        existingInBatch.tempIdentifier = upgradedMac
+          ? null
+          : existingInBatch.tempIdentifier ?? fallbackTempId;
+        existingInBatch.currentIp = item.ipAddress ?? existingInBatch.currentIp;
+        existingInBatch.hostname = item.hostname ?? existingInBatch.hostname;
+        existingInBatch.manufacturer = item.manufacturer ?? existingInBatch.manufacturer;
+        if (existingInBatch.deviceType === 'unknown' && item.deviceType) {
+          existingInBatch.deviceType = item.deviceType as DeviceType;
+        }
+        if (item.status === 'online') {
+          existingInBatch.status = 'online';
+          existingInBatch.consecutiveFailures = 0;
+          existingInBatch.lastSeenAt = item.seenAt;
+        }
+        existingInBatch.updatedAt = now;
+        continue;
+      }
+
+      const prev =
+        (normalizedMac ? previousByMac.get(normalizedMac) : undefined) ??
+        (fallbackTempId ? previousByTemp.get(fallbackTempId) : undefined);
+
+      const id = prev?.id ?? serverSession.nextIds.device++;
+      const row: SessionDeviceRow = {
+        id,
+        macAddress: normalizedMac,
+        tempIdentifier: normalizedMac ? null : fallbackTempId,
+        currentIp: item.ipAddress ?? null,
+        hostname: item.hostname ?? prev?.hostname ?? null,
+        customName: prev?.customName ?? null,
+        manufacturer: item.manufacturer ?? prev?.manufacturer ?? null,
+        deviceType: ((item.deviceType && item.deviceType !== 'unknown'
+          ? item.deviceType
+          : prev?.deviceType ?? 'unknown') as DeviceType),
+        status: item.status as DeviceStatus,
+        consecutiveFailures: item.status === 'online' ? 0 : 1,
+        isTrusted: prev?.isTrusted ?? false,
+        isBlocked: prev?.isBlocked ?? false,
+        discoveryMethod: item.discoveryMethod as DiscoveryMethod,
+        notes: prev?.notes ?? null,
+        firstSeenAt: prev?.firstSeenAt ?? item.seenAt,
+        lastSeenAt: item.seenAt,
+        createdAt: prev?.createdAt ?? item.seenAt,
+        updatedAt: now,
+      };
+      nextDevices.push(row);
+
+      if (prev) {
+        updatedCount += 1;
+      } else {
+        createdCount += 1;
+        serverSession.deviceConnections.unshift({
+          id: serverSession.nextIds.connection++,
+          deviceId: id,
+          ipAddress: row.currentIp,
+          status: row.status === 'online' ? 'online' : 'offline',
+          discoveryMethod: row.discoveryMethod,
+          connectedAt: item.seenAt,
+          disconnectedAt: null,
+        });
+        pushSessionNetworkEvent({
+          eventType: 'device_discovered',
+          severity: 'info',
+          title: `New device discovered: ${row.hostname || row.currentIp || row.macAddress || 'Unknown'}`,
+          description: `Discovered via ${row.discoveryMethod}${row.macAddress ? ` (${row.macAddress})` : ''}.`,
+          deviceId: id,
+          metadata: {
+            ipAddress: row.currentIp,
+            macAddress: row.macAddress,
+            manufacturer: row.manufacturer,
+          },
+        });
+        newlyDiscovered.push(toPublicDevice(row));
+      }
+    }
+
+    const activeIds = new Set(nextDevices.map((d) => d.id));
+    serverSession.devices = nextDevices;
+    serverSession.deviceConnections = serverSession.deviceConnections.filter((c) =>
+      activeIds.has(c.deviceId)
+    );
+  } else {
+    for (const item of payload.devices) {
+      const normalizedMac = normalizeMacAddress(item.macAddress);
+      const fallbackTempId =
+        item.tempIdentifier ?? (item.ipAddress ? `ip:${item.ipAddress}` : null);
+
+      let existing = normalizedMac
+        ? serverSession.devices.find((d) => d.macAddress === normalizedMac)
+        : undefined;
+
+      if (!existing && fallbackTempId) {
+        existing = serverSession.devices.find((d) => d.tempIdentifier === fallbackTempId);
+      }
+
       if (!existing && normalizedMac && item.ipAddress) {
-        existing = tx
-          .select()
-          .from(devices)
-          .where(eq(devices.tempIdentifier, `ip:${item.ipAddress}`))
-          .get();
+        existing = serverSession.devices.find((d) => d.tempIdentifier === `ip:${item.ipAddress}`);
       }
 
       if (existing) {
         seenDeviceIds.add(existing.id);
 
+        const prevStatus = existing.status;
         const isOnlineReport = item.status === 'online';
         const nextFailures = isOnlineReport ? 0 : existing.consecutiveFailures + 1;
-        const nextStatus: 'online' | 'unreachable' | 'offline' | 'unknown' = isOnlineReport
+        const nextStatus: DeviceStatus = isOnlineReport
           ? 'online'
           : nextFailures >= offlineThreshold
             ? 'offline'
             : 'unreachable';
 
         const upgradedMac = normalizedMac ?? existing.macAddress;
-        const updated = tx
-          .update(devices)
-          .set({
-            macAddress: upgradedMac,
-            tempIdentifier: upgradedMac ? null : existing.tempIdentifier ?? fallbackTempId,
-            currentIp: item.ipAddress ?? existing.currentIp,
-            hostname: item.hostname ?? existing.hostname,
-            manufacturer: item.manufacturer ?? existing.manufacturer,
-            deviceType:
-              existing.deviceType === 'unknown' && item.deviceType
-                ? item.deviceType
-                : existing.deviceType,
-            status: nextStatus,
-            consecutiveFailures: nextFailures,
-            lastSeenAt: isOnlineReport ? item.seenAt : existing.lastSeenAt,
-            updatedAt: now,
-          })
-          .where(eq(devices.id, existing.id))
-          .returning()
-          .get();
+        existing.macAddress = upgradedMac;
+        existing.tempIdentifier = upgradedMac ? null : existing.tempIdentifier ?? fallbackTempId;
+        existing.currentIp = item.ipAddress ?? existing.currentIp;
+        existing.hostname = item.hostname ?? existing.hostname;
+        existing.manufacturer = item.manufacturer ?? existing.manufacturer;
+        if (existing.deviceType === 'unknown' && item.deviceType) {
+          existing.deviceType = item.deviceType as DeviceType;
+        }
+        existing.status = nextStatus;
+        existing.consecutiveFailures = nextFailures;
+        if (isOnlineReport) {
+          existing.lastSeenAt = item.seenAt;
+        }
+        existing.updatedAt = now;
 
-        if (existing.status !== 'online' && nextStatus === 'online') {
-          tx.insert(deviceConnections)
-            .values({
-              deviceId: existing.id,
-              ipAddress: updated.currentIp,
-              status: 'online',
-              discoveryMethod: item.discoveryMethod,
-              connectedAt: item.seenAt,
-            })
-            .run();
-
-          tx.insert(networkEvents)
-            .values({
-              eventType: 'device_online',
-              severity: 'info',
-              title: `Device online: ${updated.customName || updated.hostname || updated.currentIp || updated.macAddress}`,
-              deviceId: updated.id,
-              metadataJson: JSON.stringify({
-                ipAddress: updated.currentIp,
-                macAddress: updated.macAddress,
-              }),
-            })
-            .run();
-
-          cameOnline.push(updated);
-        } else if (existing.status !== 'offline' && nextStatus === 'offline') {
-          tx.update(deviceConnections)
-            .set({ disconnectedAt: now, status: 'offline' })
-            .where(
-              and(
-                eq(deviceConnections.deviceId, existing.id),
-                isNull(deviceConnections.disconnectedAt)
-              )
-            )
-            .run();
-
-          tx.insert(networkEvents)
-            .values({
-              eventType: 'device_offline',
-              severity: 'warning',
-              title: `Device offline: ${updated.customName || updated.hostname || updated.currentIp || updated.macAddress}`,
-              deviceId: updated.id,
-              metadataJson: JSON.stringify({
-                ipAddress: updated.currentIp,
-                macAddress: updated.macAddress,
-              }),
-            })
-            .run();
-
-          wentOffline.push(updated);
+        const mapped = toPublicDevice(existing);
+        if (prevStatus !== 'online' && nextStatus === 'online') {
+          serverSession.deviceConnections.unshift({
+            id: serverSession.nextIds.connection++,
+            deviceId: existing.id,
+            ipAddress: existing.currentIp,
+            status: 'online',
+            discoveryMethod: item.discoveryMethod,
+            connectedAt: item.seenAt,
+            disconnectedAt: null,
+          });
+          pushSessionNetworkEvent({
+            eventType: 'device_online',
+            severity: 'info',
+            title: `Device online: ${existing.customName || existing.hostname || existing.currentIp || existing.macAddress}`,
+            deviceId: existing.id,
+            metadata: { ipAddress: existing.currentIp, macAddress: existing.macAddress },
+          });
+          cameOnline.push(mapped);
+        } else if (prevStatus !== 'offline' && nextStatus === 'offline') {
+          for (const conn of serverSession.deviceConnections) {
+            if (conn.deviceId === existing.id && !conn.disconnectedAt) {
+              conn.disconnectedAt = now;
+              conn.status = 'offline';
+            }
+          }
+          pushSessionNetworkEvent({
+            eventType: 'device_offline',
+            severity: 'warning',
+            title: `Device offline: ${existing.customName || existing.hostname || existing.currentIp || existing.macAddress}`,
+            deviceId: existing.id,
+            metadata: { ipAddress: existing.currentIp, macAddress: existing.macAddress },
+          });
+          wentOffline.push(mapped);
         }
 
         updatedCount += 1;
       } else {
-        const inserted = tx
-          .insert(devices)
-          .values({
-            macAddress: normalizedMac,
-            tempIdentifier: normalizedMac ? null : fallbackTempId,
-            currentIp: item.ipAddress ?? null,
-            hostname: item.hostname ?? null,
-            manufacturer: item.manufacturer ?? null,
-            deviceType: item.deviceType ?? 'unknown',
-            status: item.status,
-            consecutiveFailures: item.status === 'online' ? 0 : 1,
-            discoveryMethod: item.discoveryMethod,
-            firstSeenAt: item.seenAt,
-            lastSeenAt: item.seenAt,
-          })
-          .returning()
-          .get();
+        const id = serverSession.nextIds.device++;
+        const inserted: SessionDeviceRow = {
+          id,
+          macAddress: normalizedMac,
+          tempIdentifier: normalizedMac ? null : fallbackTempId,
+          currentIp: item.ipAddress ?? null,
+          hostname: item.hostname ?? null,
+          customName: null,
+          manufacturer: item.manufacturer ?? null,
+          deviceType: (item.deviceType ?? 'unknown') as DeviceType,
+          status: item.status as DeviceStatus,
+          consecutiveFailures: item.status === 'online' ? 0 : 1,
+          isTrusted: false,
+          isBlocked: false,
+          discoveryMethod: item.discoveryMethod as DiscoveryMethod,
+          notes: null,
+          firstSeenAt: item.seenAt,
+          lastSeenAt: item.seenAt,
+          createdAt: item.seenAt,
+          updatedAt: now,
+        };
+        serverSession.devices.unshift(inserted);
+        seenDeviceIds.add(id);
 
-        seenDeviceIds.add(inserted.id);
+        serverSession.deviceConnections.unshift({
+          id: serverSession.nextIds.connection++,
+          deviceId: id,
+          ipAddress: inserted.currentIp,
+          status: inserted.status === 'online' ? 'online' : 'offline',
+          discoveryMethod: inserted.discoveryMethod,
+          connectedAt: item.seenAt,
+          disconnectedAt: null,
+        });
 
-        tx.insert(deviceConnections)
-          .values({
-            deviceId: inserted.id,
+        pushSessionNetworkEvent({
+          eventType: 'device_discovered',
+          severity: 'info',
+          title: `New device discovered: ${inserted.hostname || inserted.currentIp || inserted.macAddress || 'Unknown'}`,
+          description: `Discovered via ${inserted.discoveryMethod}${inserted.macAddress ? ` (${inserted.macAddress})` : ''}.`,
+          deviceId: id,
+          metadata: {
             ipAddress: inserted.currentIp,
-            status: inserted.status,
-            discoveryMethod: inserted.discoveryMethod,
-            connectedAt: item.seenAt,
-          })
-          .run();
-
-        tx.insert(networkEvents)
-          .values({
-            eventType: 'device_discovered',
-            severity: 'info',
-            title: `New device discovered: ${inserted.hostname || inserted.currentIp || inserted.macAddress || 'Unknown'}`,
-            description: `Discovered via ${inserted.discoveryMethod}${inserted.macAddress ? ` (${inserted.macAddress})` : ''}.`,
-            deviceId: inserted.id,
-            metadataJson: JSON.stringify({
-              ipAddress: inserted.currentIp,
-              macAddress: inserted.macAddress,
-              manufacturer: inserted.manufacturer,
-            }),
-          })
-          .run();
+            macAddress: inserted.macAddress,
+            manufacturer: inserted.manufacturer,
+          },
+        });
 
         if (!inserted.isTrusted) {
-          tx.insert(networkEvents)
-            .values({
-              eventType: 'unknown_device_detected',
-              severity: 'warning',
-              title: `Unknown device detected: ${inserted.hostname || inserted.currentIp || inserted.macAddress || 'Unidentified'}`,
-              deviceId: inserted.id,
-            })
-            .run();
+          pushSessionNetworkEvent({
+            eventType: 'unknown_device_detected',
+            severity: 'warning',
+            title: `Unknown device detected: ${inserted.hostname || inserted.currentIp || inserted.macAddress || 'Unidentified'}`,
+            deviceId: id,
+          });
         }
 
-        newlyDiscovered.push(inserted);
+        newlyDiscovered.push(toPublicDevice(inserted));
         createdCount += 1;
       }
     }
 
-    // Mark previously active devices absent from this full scan as unreachable/offline
-    const allKnown = tx.select().from(devices).all();
-    for (const dev of allKnown) {
-      if (seenDeviceIds.has(dev.id)) continue;
-      if (dev.status === 'offline') continue;
-
+    for (const dev of serverSession.devices) {
+      if (seenDeviceIds.has(dev.id) || dev.status === 'offline') continue;
       const nextFailures = dev.consecutiveFailures + 1;
-      const nextStatus = nextFailures >= offlineThreshold ? 'offline' : 'unreachable';
-
-      const updated = tx
-        .update(devices)
-        .set({
-          consecutiveFailures: nextFailures,
-          status: nextStatus,
-          updatedAt: now,
-        })
-        .where(eq(devices.id, dev.id))
-        .returning()
-        .get();
+      const nextStatus: DeviceStatus =
+        nextFailures >= offlineThreshold ? 'offline' : 'unreachable';
+      dev.consecutiveFailures = nextFailures;
+      dev.status = nextStatus;
+      dev.updatedAt = now;
 
       if (nextStatus === 'offline') {
-        tx.update(deviceConnections)
-          .set({ disconnectedAt: now, status: 'offline' })
-          .where(
-            and(eq(deviceConnections.deviceId, dev.id), isNull(deviceConnections.disconnectedAt))
-          )
-          .run();
-
-        tx.insert(networkEvents)
-          .values({
-            eventType: 'device_offline',
-            severity: 'warning',
-            title: `Device offline: ${updated.customName || updated.hostname || updated.currentIp || updated.macAddress}`,
-            deviceId: updated.id,
-          })
-          .run();
-
-        wentOffline.push(updated);
+        for (const conn of serverSession.deviceConnections) {
+          if (conn.deviceId === dev.id && !conn.disconnectedAt) {
+            conn.disconnectedAt = now;
+            conn.status = 'offline';
+          }
+        }
+        pushSessionNetworkEvent({
+          eventType: 'device_offline',
+          severity: 'warning',
+          title: `Device offline: ${dev.customName || dev.hostname || dev.currentIp || dev.macAddress}`,
+          deviceId: dev.id,
+        });
+        wentOffline.push(toPublicDevice(dev));
       }
     }
-  });
+  }
+
+  if (serverSession.deviceConnections.length > 1000) {
+    serverSession.deviceConnections.length = 1000;
+  }
 
   const io = getSocketServer();
   if (io) {

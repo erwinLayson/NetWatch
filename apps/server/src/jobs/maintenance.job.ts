@@ -1,11 +1,9 @@
 import cron from 'node-cron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { lt } from 'drizzle-orm';
 import { env } from '../config/env.js';
 import { backupDatabase } from '../db/backup.js';
-import { db } from '../db/index.js';
-import { agentHeartbeats, deviceMetrics, networkMetrics } from '../db/schema/index.js';
+import { serverSession } from '../session/sessionStore.js';
 import { getMonitoringSettings } from '../services/settings.service.js';
 import { logger } from '../utils/logger.js';
 
@@ -18,28 +16,25 @@ export async function purgeExpiredTelemetry(nowMs = Date.now()): Promise<{
   const retentionDays = Math.max(1, Number(settings.retentionDays ?? 30));
   const cutoffIso = new Date(nowMs - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 
-  let deletedNetworkMetrics = 0;
-  let deletedDeviceMetrics = 0;
-  let deletedHeartbeats = 0;
+  const beforeNet = serverSession.networkMetrics.length;
+  serverSession.networkMetrics = serverSession.networkMetrics.filter(
+    (m) => m.measuredAt >= cutoffIso
+  );
+  const deletedNetworkMetrics = beforeNet - serverSession.networkMetrics.length;
 
-  db.transaction((tx) => {
-    deletedNetworkMetrics = tx
-      .delete(networkMetrics)
-      .where(lt(networkMetrics.measuredAt, cutoffIso))
-      .run().changes;
+  const beforeDev = serverSession.deviceMetrics.length;
+  serverSession.deviceMetrics = serverSession.deviceMetrics.filter(
+    (m) => m.measuredAt >= cutoffIso
+  );
+  const deletedDeviceMetrics = beforeDev - serverSession.deviceMetrics.length;
 
-    deletedDeviceMetrics = tx
-      .delete(deviceMetrics)
-      .where(lt(deviceMetrics.measuredAt, cutoffIso))
-      .run().changes;
+  const beforeHb = serverSession.agentHeartbeats.length;
+  serverSession.agentHeartbeats = serverSession.agentHeartbeats.filter(
+    (h) => h.receivedAt >= cutoffIso
+  );
+  const deletedHeartbeats = beforeHb - serverSession.agentHeartbeats.length;
 
-    deletedHeartbeats = tx
-      .delete(agentHeartbeats)
-      .where(lt(agentHeartbeats.receivedAt, cutoffIso))
-      .run().changes;
-  });
-
-  logger.info('Completed telemetry retention cleanup', {
+  logger.info('Completed session telemetry retention cleanup', {
     retentionDays,
     cutoffIso,
     deletedNetworkMetrics,

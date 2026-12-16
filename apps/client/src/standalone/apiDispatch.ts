@@ -10,8 +10,10 @@ import {
   type ApiResponse,
 } from '@netwatch/shared';
 import { detectLocalNetworkInterfaces } from '../services/network-interface';
+import { isTauriRuntime } from '../lib/desktop';
 import {
   StandaloneApiError,
+  resetStandaloneLanEngineState,
   runStandaloneDiscoveryCycle,
   runStandaloneMonitoringCycle,
   standaloneGetBandwidthAnalytics,
@@ -33,9 +35,11 @@ import {
   standaloneUpdateRouterConfig,
 } from './routerService';
 import {
+  clearStandaloneSessionData,
   exportStandaloneBackupJson,
   getStandaloneState,
   mutateStandaloneState,
+  persistStandaloneConfigFromState,
 } from './storage';
 
 function parseBody(raw: unknown): Record<string, unknown> {
@@ -148,7 +152,7 @@ export async function handleStandaloneApiRequest(config: InternalAxiosRequestCon
         state.networkConfig = {
           id: state.networkConfig?.id ?? 1,
           name: parsed.data.name,
-          ssid: parsed.data.ssid ?? null,
+          ssid: null,
           gatewayIp: parsed.data.gatewayIp,
           subnetCidr: parsed.data.subnetCidr,
           dnsServersJson: JSON.stringify(parsed.data.dnsServers),
@@ -156,6 +160,7 @@ export async function handleStandaloneApiRequest(config: InternalAxiosRequestCon
           isActive: true,
           updatedAt: now,
         };
+        persistStandaloneConfigFromState(state);
         return state.networkConfig;
       });
       return okResponse(config, updated);
@@ -172,8 +177,14 @@ export async function handleStandaloneApiRequest(config: InternalAxiosRequestCon
     }
 
     if (method === 'GET' && path === '/network/interfaces') {
-      const ifaces = await detectLocalNetworkInterfaces();
+      const ifaces = isTauriRuntime() ? await detectLocalNetworkInterfaces() : [];
       return okResponse(config, ifaces);
+    }
+
+    if (method === 'DELETE' && path === '/network/session') {
+      resetStandaloneLanEngineState();
+      await clearStandaloneSessionData();
+      return okResponse(config, { cleared: true });
     }
 
     // Devices
@@ -329,6 +340,7 @@ export async function handleStandaloneApiRequest(config: InternalAxiosRequestCon
       }
       const updated = await mutateStandaloneState((state) => {
         state.monitoringSettings = parsed.data;
+        persistStandaloneConfigFromState(state);
         return state.monitoringSettings;
       });
       return okResponse(config, updated);

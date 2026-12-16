@@ -12,8 +12,9 @@ import { Mw301rAuthError } from '../adapters/mercusys-mw301r/mw301r.auth.js';
 import type { Mw301rCredentials, Mw301rTransport } from '../adapters/mercusys-mw301r/mw301r.types.js';
 import type { RouterAdapter } from '../adapters/routerAdapter.interface.js';
 import { db } from '../db/index.js';
-import { auditLogs, networkConfigurations, routers } from '../db/schema/index.js';
+import { auditLogs, routers } from '../db/schema/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { clearServerSessionStore, serverSession } from '../session/sessionStore.js';
 import { getSocketServer } from '../sockets/index.js';
 import { processDiscoveryBatch } from './discovery.service.js';
 import {
@@ -96,8 +97,18 @@ export async function connectToRouter(
 
   const targetAdapterType = request.adapterType || candidate.recommendedAdapter;
   const existingRow = await db.select().from(routers).get();
-  const normalizedMac =
-    normalizeMacAddress(request.macAddress ?? candidate.macAddress ?? existingRow?.macAddress ?? null);
+  const isSwitchingNetwork = Boolean(
+    (serverSession.activeRouter && serverSession.activeRouter.ipAddress !== request.ipAddress) ||
+      (serverSession.activeSsid && request.ssid && serverSession.activeSsid !== request.ssid)
+  );
+
+  if (isSwitchingNetwork) {
+    clearServerSessionStore({ preserveAgents: true });
+  }
+
+  const normalizedMac = normalizeMacAddress(
+    request.macAddress ?? candidate.macAddress ?? (isSwitchingNetwork ? null : existingRow?.macAddress ?? null)
+  );
 
   let effectiveCreds: Mw301rCredentials | null = null;
   let authenticated = false;
@@ -155,6 +166,7 @@ export async function connectToRouter(
       if (devices.length > 0) {
         const ingested = await processDiscoveryBatch({
           agentId: 'router-adapter',
+          replaceAll: true,
           devices: devices.map((d) => ({
             macAddress: d.macAddress ?? undefined,
             tempIdentifier: d.tempIdentifier ?? undefined,
@@ -215,7 +227,11 @@ export async function connectToRouter(
   const usingExistingSaved =
     !request.password &&
     request.useSavedCredentials !== false &&
-    Boolean(existingRow && existingRow.ipAddress === request.ipAddress && decryptStoredCredentials(existingRow.encryptedCredentials));
+    Boolean(
+      existingRow &&
+        existingRow.ipAddress === request.ipAddress &&
+        decryptStoredCredentials(existingRow.encryptedCredentials)
+    );
 
   const encryptedCredentials = shouldPersistCredentials
     ? encryptRouterCredentials(effectiveCreds!)
@@ -223,70 +239,75 @@ export async function connectToRouter(
       ? existingRow!.encryptedCredentials
       : null;
 
-  const routerCapabilities = authenticated ? candidate.capabilities : (await (hooks?.createAdapter
-    ? hooks.createAdapter(
-        {
-          id: existingRow?.id ?? 1,
-          name: 'Router',
-          brand: candidate.detectedBrand,
-          model: candidate.detectedModel,
-          ipAddress: request.ipAddress,
-          macAddress: normalizedMac,
-          adapterType: targetAdapterType,
-          httpPort,
-          httpsPort,
-        },
-        null,
-        hooks?.transport
-      )
-    : createRouterAdapter({
-        id: existingRow?.id ?? 1,
-        name: 'Router',
-        brand: candidate.detectedBrand,
-        model: candidate.detectedModel,
-        firmwareVersion: candidate.detectedFirmware,
-        ipAddress: request.ipAddress,
-        macAddress: normalizedMac,
-        adapterType: targetAdapterType,
-        httpPort,
-        httpsPort,
-      })
-  ).getCapabilities());
+  const routerCapabilities = authenticated
+    ? candidate.capabilities
+    : await (hooks?.createAdapter
+        ? hooks.createAdapter(
+            {
+              id: existingRow?.id ?? 1,
+              name: 'Router',
+              brand: candidate.detectedBrand,
+              model: candidate.detectedModel,
+              ipAddress: request.ipAddress,
+              macAddress: normalizedMac,
+              adapterType: targetAdapterType,
+              httpPort,
+              httpsPort,
+            },
+            null,
+            hooks?.transport
+          )
+        : createRouterAdapter({
+            id: existingRow?.id ?? 1,
+            name: 'Router',
+            brand: candidate.detectedBrand,
+            model: candidate.detectedModel,
+            firmwareVersion: candidate.detectedFirmware,
+            ipAddress: request.ipAddress,
+            macAddress: normalizedMac,
+            adapterType: targetAdapterType,
+            httpPort,
+            httpsPort,
+          })
+      ).getCapabilities();
 
   const now = new Date().toISOString();
   const displayName = candidate.detectedModel
     ? `${candidate.detectedBrand ?? 'Router'} ${candidate.detectedModel}`.trim()
     : candidate.detectedBrand || 'Primary Gateway Router';
 
-  const savedRouterRow = db.transaction((tx) => {
-    let saved;
-    if (existingRow) {
-      saved = tx
-        .update(routers)
-        .set({
-          name: displayName,
-          brand: candidate.detectedBrand ?? existingRow.brand,
-          model: candidate.detectedModel,
-          firmwareVersion: candidate.detectedFirmware,
-          ipAddress: request.ipAddress,
-          macAddress: normalizedMac,
-          adapterType: targetAdapterType,
-          httpPort,
-          httpsPort,
-          encryptedCredentials,
-          capabilitiesJson: JSON.stringify(routerCapabilities),
-          isReachable: true,
-          httpAdminReachable: candidate.httpAdminReachable,
-          httpsAdminReachable: candidate.httpsAdminReachable,
-          lastLatencyMs: candidate.latencyMs,
-          lastCheckedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(routers.id, existingRow.id))
-        .returning()
-        .get();
-    } else {
-      saved = tx
+  // Persist only intentionally saved router management config/credentials in SQLite;
+  // never persist temporary scan reachability, latency, or scanned SSIDs.
+  let routerId = existingRow?.id ?? 1;
+  if (encryptedCredentials) {
+    const savedRow = db.transaction((tx) => {
+      if (existingRow) {
+        return tx
+          .update(routers)
+          .set({
+            name: displayName,
+            brand: candidate.detectedBrand ?? null,
+            model: candidate.detectedModel,
+            firmwareVersion: candidate.detectedFirmware,
+            ipAddress: request.ipAddress,
+            macAddress: normalizedMac,
+            adapterType: targetAdapterType,
+            httpPort,
+            httpsPort,
+            encryptedCredentials,
+            capabilitiesJson: JSON.stringify(routerCapabilities),
+            isReachable: false,
+            httpAdminReachable: false,
+            httpsAdminReachable: false,
+            lastLatencyMs: null,
+            lastCheckedAt: null,
+            updatedAt: now,
+          })
+          .where(eq(routers.id, existingRow.id))
+          .returning()
+          .get();
+      }
+      return tx
         .insert(routers)
         .values({
           name: displayName,
@@ -300,69 +321,62 @@ export async function connectToRouter(
           httpsPort,
           encryptedCredentials,
           capabilitiesJson: JSON.stringify(routerCapabilities),
-          isReachable: true,
-          httpAdminReachable: candidate.httpAdminReachable,
-          httpsAdminReachable: candidate.httpsAdminReachable,
-          lastLatencyMs: candidate.latencyMs,
-          lastCheckedAt: now,
+          isReachable: false,
+          httpAdminReachable: false,
+          httpsAdminReachable: false,
+          lastLatencyMs: null,
+          lastCheckedAt: null,
         })
         .returning()
         .get();
-    }
-
-    const activeNet = tx
-      .select()
-      .from(networkConfigurations)
-      .where(eq(networkConfigurations.isActive, true))
-      .get();
-
-    if (activeNet) {
-      tx.update(networkConfigurations)
-        .set({
-          ssid: request.ssid !== undefined ? request.ssid : activeNet.ssid,
-          gatewayIp: request.ipAddress,
-          subnetCidr: request.subnetCidr || activeNet.subnetCidr,
-          routerId: saved.id,
-          updatedAt: now,
-        })
-        .where(eq(networkConfigurations.id, activeNet.id))
-        .run();
-    } else {
-      tx.insert(networkConfigurations)
-        .values({
-          name: request.ssid || 'Primary WiFi LAN',
-          ssid: request.ssid ?? null,
-          gatewayIp: request.ipAddress,
-          subnetCidr: request.subnetCidr || '192.168.0.0/24',
-          routerId: saved.id,
-          isActive: true,
-        })
-        .run();
-    }
-
-    return saved;
-  });
-
-  if (authenticated && effectiveCreds && !encryptedCredentials) {
-    setEphemeralCredentials(savedRouterRow.id, effectiveCreds);
-  } else {
-    setEphemeralCredentials(savedRouterRow.id, null);
+    });
+    routerId = savedRow.id;
   }
 
-  const credentialsSaved = Boolean(savedRouterRow.encryptedCredentials);
-  const routerStatus: RouterStatus = {
-    id: savedRouterRow.id,
-    name: savedRouterRow.name,
-    brand: savedRouterRow.brand,
-    model: savedRouterRow.model,
-    firmwareVersion: savedRouterRow.firmwareVersion,
+  serverSession.activeSsid = request.ssid ?? null;
+  serverSession.activeRouter = {
+    id: routerId,
+    name: displayName,
+    brand: candidate.detectedBrand ?? null,
+    model: candidate.detectedModel,
+    firmwareVersion: candidate.detectedFirmware,
     detectedBanner: candidate.detectedBanner,
-    ipAddress: savedRouterRow.ipAddress,
-    macAddress: savedRouterRow.macAddress,
-    adapterType: savedRouterRow.adapterType,
-    httpPort: savedRouterRow.httpPort,
-    httpsPort: savedRouterRow.httpsPort,
-    hasCredentials: Boolean(savedRouterRow.encryptedCredentials) || (authenticated && Boolean(effectiveCreds)),
+    ipAddress: request.ipAddress,
+    macAddress: normalizedMac,
+    adapterType: targetAdapterType,
+    httpPort,
+    httpsPort,
+    isReachable: true,
+    httpAdminReachable: candidate.httpAdminReachable,
+    httpsAdminReachable: candidate.httpsAdminReachable,
+    lastLatencyMs: candidate.latencyMs,
+    lastCheckedAt: now,
+    capabilities: routerCapabilities,
+    limitationReason: authenticated ? null : candidate.limitationReason,
+    authenticated,
+    updatedAt: now,
+  };
+
+  if (authenticated && effectiveCreds && !encryptedCredentials) {
+    setEphemeralCredentials(routerId, effectiveCreds);
+  } else {
+    setEphemeralCredentials(routerId, null);
+  }
+
+  const credentialsSaved = Boolean(encryptedCredentials);
+  const routerStatus: RouterStatus = {
+    id: routerId,
+    name: displayName,
+    brand: candidate.detectedBrand ?? null,
+    model: candidate.detectedModel,
+    firmwareVersion: candidate.detectedFirmware,
+    detectedBanner: candidate.detectedBanner,
+    ipAddress: request.ipAddress,
+    macAddress: normalizedMac,
+    adapterType: targetAdapterType,
+    httpPort,
+    httpsPort,
+    hasCredentials: Boolean(encryptedCredentials) || (authenticated && Boolean(effectiveCreds)),
     isReachable: true,
     httpAdminReachable: candidate.httpAdminReachable,
     httpsAdminReachable: candidate.httpsAdminReachable,
@@ -374,11 +388,11 @@ export async function connectToRouter(
 
   await recordConnectAudit(
     'success',
-    String(savedRouterRow.id),
+    String(routerId),
     {
-      ipAddress: savedRouterRow.ipAddress,
+      ipAddress: request.ipAddress,
       ssid: request.ssid ?? null,
-      adapterType: savedRouterRow.adapterType,
+      adapterType: targetAdapterType,
       authenticated,
       credentialsSaved,
       discoveredDevicesCount,
@@ -395,62 +409,71 @@ export async function connectToRouter(
     discoveredDevicesCount,
     routerStatus,
     message: authenticated
-      ? `Connected and authenticated with ${savedRouterRow.name} (${discoveredDevicesCount} devices synced).`
+      ? `Connected and authenticated with ${displayName} (${discoveredDevicesCount} devices synced).`
       : candidate.limitationReason ||
-        `Connected in passive monitoring mode (${savedRouterRow.ipAddress}). Automated router management is unavailable for this router.`,
+        `Connected in passive monitoring mode (${request.ipAddress}). Automated router management is unavailable for this router.`,
   };
 }
 
 export async function forgetRouterCredentials(requestIp?: string | null): Promise<RouterStatus> {
   const row = await db.select().from(routers).get();
-  if (!row) {
+  const active = serverSession.activeRouter;
+  if (!row && !active) {
     throw new AppError(404, 'ROUTER_NOT_CONFIGURED', 'No router is configured');
   }
 
-  setEphemeralCredentials(row.id, null);
+  const targetId = active?.id ?? row!.id;
+  setEphemeralCredentials(targetId, null);
 
-  const adapter = createRouterAdapter(row, null);
+  const adapterSource = active ?? row!;
+  const adapter = createRouterAdapter(adapterSource, null);
   const caps = await adapter.getCapabilities();
   const now = new Date().toISOString();
 
-  const updated = db
-    .update(routers)
-    .set({
-      encryptedCredentials: null,
-      capabilitiesJson: JSON.stringify(caps),
-      updatedAt: now,
-    })
-    .where(eq(routers.id, row.id))
-    .returning()
-    .get();
+  if (row) {
+    db.update(routers)
+      .set({
+        encryptedCredentials: null,
+        capabilitiesJson: JSON.stringify(caps),
+        updatedAt: now,
+      })
+      .where(eq(routers.id, row.id))
+      .run();
+  }
+
+  if (serverSession.activeRouter) {
+    serverSession.activeRouter.authenticated = false;
+    serverSession.activeRouter.capabilities = caps;
+    serverSession.activeRouter.updatedAt = now;
+  }
 
   await db.insert(auditLogs).values({
     userId: null,
     action: 'router.forget_credentials',
     resourceType: 'router',
-    resourceId: String(row.id),
+    resourceId: String(targetId),
     outcome: 'success',
-    detailsJson: JSON.stringify({ ipAddress: row.ipAddress }),
+    detailsJson: JSON.stringify({ ipAddress: adapterSource.ipAddress }),
     ipAddress: requestIp ?? null,
   });
 
   return {
-    id: updated.id,
-    name: updated.name,
-    brand: updated.brand,
-    model: updated.model,
-    firmwareVersion: updated.firmwareVersion,
-    ipAddress: updated.ipAddress,
-    macAddress: updated.macAddress,
-    adapterType: updated.adapterType,
-    httpPort: updated.httpPort,
-    httpsPort: updated.httpsPort,
+    id: targetId,
+    name: adapterSource.name,
+    brand: adapterSource.brand,
+    model: adapterSource.model,
+    firmwareVersion: adapterSource.firmwareVersion,
+    ipAddress: adapterSource.ipAddress,
+    macAddress: adapterSource.macAddress,
+    adapterType: adapterSource.adapterType,
+    httpPort: adapterSource.httpPort,
+    httpsPort: adapterSource.httpsPort,
     hasCredentials: false,
-    isReachable: updated.isReachable,
-    httpAdminReachable: updated.httpAdminReachable,
-    httpsAdminReachable: updated.httpsAdminReachable,
-    latencyMs: updated.lastLatencyMs,
-    lastCheckedAt: updated.lastCheckedAt,
+    isReachable: active?.isReachable ?? false,
+    httpAdminReachable: active?.httpAdminReachable ?? false,
+    httpsAdminReachable: active?.httpsAdminReachable ?? false,
+    latencyMs: active?.lastLatencyMs ?? null,
+    lastCheckedAt: active?.lastCheckedAt ?? null,
     capabilities: caps,
   };
 }

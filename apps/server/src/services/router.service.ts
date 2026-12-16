@@ -11,8 +11,9 @@ import {
 import { createRouterAdapter } from '../adapters/adapterFactory.js';
 import type { RouterAdapter } from '../adapters/routerAdapter.interface.js';
 import { db } from '../db/index.js';
-import { auditLogs, deviceRules, devices, networkEvents, routers } from '../db/schema/index.js';
+import { auditLogs, routers } from '../db/schema/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { pushSessionNetworkEvent, serverSession } from '../session/sessionStore.js';
 import { getSocketServer } from '../sockets/index.js';
 import {
   encryptRouterCredentials,
@@ -21,42 +22,70 @@ import {
   setEphemeralCredentials,
 } from './router-credentials.service.js';
 
-async function getPrimaryRouterRow() {
+async function getPrimaryRouterTarget() {
   const row = await db.select().from(routers).get();
-  if (!row) {
+  const active = serverSession.activeRouter;
+  if (!active && !row) {
     throw new AppError(404, 'ROUTER_NOT_CONFIGURED', 'No router is configured');
   }
-  return row;
+
+  const id = active?.id ?? row!.id;
+  const encryptedCredentials =
+    row && row.id === id ? row.encryptedCredentials : row?.encryptedCredentials ?? null;
+
+  return {
+    id,
+    name: active?.name ?? row!.name,
+    brand: active?.brand ?? row!.brand,
+    model: active?.model ?? row!.model,
+    firmwareVersion: active?.firmwareVersion ?? row!.firmwareVersion,
+    ipAddress: active?.ipAddress ?? row!.ipAddress,
+    macAddress: active?.macAddress ?? row!.macAddress,
+    adapterType: active?.adapterType ?? row!.adapterType,
+    httpPort: active?.httpPort ?? row!.httpPort,
+    httpsPort: active?.httpsPort ?? row!.httpsPort,
+    encryptedCredentials,
+    dbRowId: row?.id ?? null,
+  };
 }
 
 export async function getRouterStatus(overrideAdapter?: RouterAdapter): Promise<RouterStatus> {
-  const row = await getPrimaryRouterRow();
+  const target = await getPrimaryRouterTarget();
   const adapter =
     overrideAdapter ??
-    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
+    createRouterAdapter(target, resolveEffectiveCredentials(target.id, target.encryptedCredentials));
   const status = await adapter.getStatus();
+  const now = new Date().toISOString();
 
-  await db
-    .update(routers)
-    .set({
-      model: status.model ?? row.model,
-      firmwareVersion: status.firmwareVersion ?? row.firmwareVersion,
-      isReachable: status.isReachable,
-      httpAdminReachable: status.httpAdminReachable,
-      httpsAdminReachable: status.httpsAdminReachable,
-      lastLatencyMs: status.latencyMs,
-      lastCheckedAt: status.lastCheckedAt,
-      capabilitiesJson: JSON.stringify(status.capabilities),
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(routers.id, row.id));
+  serverSession.activeRouter = {
+    id: target.id,
+    name: status.name || target.name,
+    brand: status.brand ?? target.brand,
+    model: status.model ?? target.model,
+    firmwareVersion: status.firmwareVersion ?? target.firmwareVersion,
+    detectedBanner: status.detectedBanner ?? serverSession.activeRouter?.detectedBanner ?? null,
+    ipAddress: target.ipAddress,
+    macAddress: target.macAddress,
+    adapterType: target.adapterType,
+    httpPort: target.httpPort,
+    httpsPort: target.httpsPort,
+    isReachable: status.isReachable,
+    httpAdminReachable: status.httpAdminReachable,
+    httpsAdminReachable: status.httpsAdminReachable,
+    lastLatencyMs: status.latencyMs,
+    lastCheckedAt: status.lastCheckedAt,
+    capabilities: status.capabilities,
+    limitationReason: status.limitationReason ?? null,
+    authenticated: serverSession.activeRouter?.authenticated ?? false,
+    updatedAt: now,
+  };
 
   const enriched: RouterStatus = {
     ...status,
-    id: row.id,
-    httpPort: row.httpPort,
-    httpsPort: row.httpsPort,
-    hasCredentials: hasEffectiveCredentials(row.id, row.encryptedCredentials),
+    id: target.id,
+    httpPort: target.httpPort,
+    httpsPort: target.httpsPort,
+    hasCredentials: hasEffectiveCredentials(target.id, target.encryptedCredentials),
   };
 
   getSocketServer()?.emit(SOCKET_EVENTS.ROUTER_STATUS, enriched);
@@ -103,7 +132,10 @@ export async function updateRouterConfiguration(
   },
   requestIp?: string
 ): Promise<RouterStatus> {
-  const row = await getPrimaryRouterRow();
+  const row = await db.select().from(routers).get();
+  if (!row) {
+    throw new AppError(404, 'ROUTER_NOT_CONFIGURED', 'No router is configured');
+  }
   const now = new Date().toISOString();
 
   const normalizedMac =
@@ -139,6 +171,22 @@ export async function updateRouterConfiguration(
     .returning()
     .get();
 
+  if (serverSession.activeRouter) {
+    serverSession.activeRouter = {
+      ...serverSession.activeRouter,
+      name: updatedRow.name,
+      brand: updatedRow.brand,
+      model: updatedRow.model,
+      firmwareVersion: updatedRow.firmwareVersion,
+      ipAddress: updatedRow.ipAddress,
+      macAddress: updatedRow.macAddress,
+      adapterType: updatedRow.adapterType,
+      httpPort: updatedRow.httpPort,
+      httpsPort: updatedRow.httpsPort,
+      updatedAt: now,
+    };
+  }
+
   await db.insert(auditLogs).values({
     userId: null,
     action: 'router.update_config',
@@ -161,18 +209,18 @@ export async function updateRouterConfiguration(
 export async function getRouterCapabilities(
   overrideAdapter?: RouterAdapter
 ): Promise<RouterCapabilities> {
-  const row = await getPrimaryRouterRow();
+  const target = await getPrimaryRouterTarget();
   const adapter =
     overrideAdapter ??
-    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
+    createRouterAdapter(target, resolveEffectiveCredentials(target.id, target.encryptedCredentials));
   return adapter.getCapabilities();
 }
 
 export async function getRouterDevices(overrideAdapter?: RouterAdapter) {
-  const row = await getPrimaryRouterRow();
+  const target = await getPrimaryRouterTarget();
   const adapter =
     overrideAdapter ??
-    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
+    createRouterAdapter(target, resolveEffectiveCredentials(target.id, target.encryptedCredentials));
   return adapter.getConnectedDevices();
 }
 
@@ -182,7 +230,7 @@ async function executeDeviceManagement(
   ipAddress?: string,
   overrideAdapter?: RouterAdapter
 ): Promise<ManagementResult> {
-  const device = await db.select().from(devices).where(eq(devices.id, deviceId)).get();
+  const device = serverSession.devices.find((d) => d.id === deviceId);
   if (!device) {
     throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
   }
@@ -191,10 +239,10 @@ async function executeDeviceManagement(
     throw new AppError(400, 'MAC_REQUIRED', 'Device does not have a valid verified MAC address');
   }
 
-  const row = await getPrimaryRouterRow();
+  const target = await getPrimaryRouterTarget();
   const adapter =
     overrideAdapter ??
-    createRouterAdapter(row, resolveEffectiveCredentials(row.id, row.encryptedCredentials));
+    createRouterAdapter(target, resolveEffectiveCredentials(target.id, target.encryptedCredentials));
   const result =
     action === 'block'
       ? await adapter.blockDevice(normalizedMac)
@@ -211,54 +259,46 @@ async function executeDeviceManagement(
 
   const now = new Date().toISOString();
 
-  db.transaction((tx) => {
-    tx.insert(auditLogs)
-      .values({
-        userId: null,
-        action: action === 'block' ? 'router.block_device' : 'router.unblock_device',
-        resourceType: 'device',
-        resourceId: String(deviceId),
-        outcome,
-        detailsJson: JSON.stringify({
-          macAddress: device.macAddress,
-          supported: result.supported,
-          routerVerified: result.routerVerified,
-          message: result.message,
-        }),
-        ipAddress: ipAddress ?? null,
-      })
-      .run();
-
-    tx.insert(deviceRules)
-      .values({
-        deviceId,
-        ruleType: action === 'block' ? 'block' : 'allow',
-        status: ruleStatus,
-        reason: result.message,
-        routerVerified: result.routerVerified,
-        createdByUserId: null,
-        updatedAt: now,
-      })
-      .run();
-
-    tx.insert(networkEvents)
-      .values({
-        eventType: 'management_operation',
-        severity: result.success ? 'info' : 'warning',
-        title: `${action === 'block' ? 'Block' : 'Unblock'} device ${result.success && result.routerVerified ? 'verified' : outcome}: ${device.customName || device.hostname || device.macAddress}`,
-        description: result.message,
-        deviceId,
-      })
-      .run();
-
-    // Only update device.isBlocked when router genuinely verified the state change
-    if (result.success && result.routerVerified) {
-      tx.update(devices)
-        .set({ isBlocked: action === 'block', updatedAt: now })
-        .where(eq(devices.id, deviceId))
-        .run();
-    }
+  await db.insert(auditLogs).values({
+    userId: null,
+    action: action === 'block' ? 'router.block_device' : 'router.unblock_device',
+    resourceType: 'device',
+    resourceId: String(deviceId),
+    outcome,
+    detailsJson: JSON.stringify({
+      macAddress: device.macAddress,
+      supported: result.supported,
+      routerVerified: result.routerVerified,
+      message: result.message,
+    }),
+    ipAddress: ipAddress ?? null,
   });
+
+  serverSession.deviceRules.unshift({
+    id: serverSession.nextIds.rule++,
+    deviceId,
+    ruleType: action === 'block' ? 'block' : 'allow',
+    status: ruleStatus,
+    reason: result.message,
+    routerVerified: result.routerVerified,
+    createdByUserId: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  pushSessionNetworkEvent({
+    eventType: 'management_operation',
+    severity: result.success ? 'info' : 'warning',
+    title: `${action === 'block' ? 'Block' : 'Unblock'} device ${result.success && result.routerVerified ? 'verified' : outcome}: ${device.customName || device.hostname || device.macAddress}`,
+    description: result.message,
+    deviceId,
+  });
+
+  // Only update device.isBlocked when router genuinely verified the state change
+  if (result.success && result.routerVerified) {
+    device.isBlocked = action === 'block';
+    device.updatedAt = now;
+  }
 
   if (result.success && result.routerVerified) {
     getSocketServer()?.emit(SOCKET_EVENTS.MANAGEMENT_COMPLETED, { deviceId, action, result });
@@ -307,22 +347,5 @@ export async function listRouterAuditLogs(limit = 100): Promise<AuditLogRecord[]
 }
 
 export async function listDeviceRules(limit = 100): Promise<DeviceRuleRecord[]> {
-  const rows = await db
-    .select()
-    .from(deviceRules)
-    .orderBy(desc(deviceRules.createdAt))
-    .limit(Math.min(limit, 500))
-    .all();
-
-  return rows.map((row) => ({
-    id: row.id,
-    deviceId: row.deviceId,
-    ruleType: row.ruleType,
-    status: row.status,
-    reason: row.reason,
-    routerVerified: row.routerVerified,
-    createdByUserId: row.createdByUserId,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }));
+  return serverSession.deviceRules.slice(0, Math.min(limit, 500));
 }

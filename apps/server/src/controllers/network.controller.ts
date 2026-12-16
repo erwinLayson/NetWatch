@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { clearServerSessionStore } from '../session/sessionStore.js';
 import { getBandwidthAnalytics } from '../services/bandwidth.service.js';
 import { getMonitoringHistory } from '../services/monitoring.service.js';
 import {
@@ -116,6 +117,15 @@ export async function localInterfacesController(_req: Request, res: Response, ne
   try {
     const data = await detectWindowsLocalInterfacesFromServer();
     res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function clearSessionController(_req: Request, res: Response, next: NextFunction) {
+  try {
+    clearServerSessionStore({ preserveAgents: true });
+    res.json({ success: true, data: { cleared: true } });
   } catch (err) {
     next(err);
   }

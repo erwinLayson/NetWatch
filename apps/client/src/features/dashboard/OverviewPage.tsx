@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, Printer, RefreshCw } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse, type NetworkOverview } from '@netwatch/shared';
 import { api } from '../../lib/api';
-import { readOfflineCache, writeOfflineCache } from '../../lib/offlineCache';
 import { useSocket } from '../../contexts/SocketContext';
 import { PageHeader } from '../../components/PageHeader';
 import { OverviewStatCards } from './components/OverviewStatCards';
@@ -11,7 +10,6 @@ import { RecentEventsCard } from './components/RecentEventsCard';
 export function OverviewPage() {
   const { socket } = useSocket();
   const [overview, setOverview] = useState<NetworkOverview | null>(null);
-  const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,14 +19,8 @@ export function OverviewPage() {
     try {
       const res = await api.get<ApiResponse<NetworkOverview>>('/network/overview');
       setOverview(res.data.data);
-      setCachedAt(null);
-      writeOfflineCache('overview', res.data.data);
     } catch {
-      const cached = readOfflineCache<NetworkOverview>('overview');
-      if (cached) {
-        setOverview(cached.data);
-        setCachedAt(cached.savedAt);
-      } else if (!silent) {
+      if (!silent) {
         setError('Unable to load network overview from backend.');
       }
     } finally {
@@ -88,13 +80,6 @@ export function OverviewPage() {
           </div>
         }
       />
-
-      {cachedAt ? (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          Offline mode: backend unreachable. Showing cached snapshot from{' '}
-          {new Date(cachedAt).toLocaleString()}.
-        </div>
-      ) : null}
 
       {error ? (
         <div

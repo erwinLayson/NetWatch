@@ -10,14 +10,14 @@ const tempDbDir = await vi.hoisted(async () => {
 });
 
 import fs from 'node:fs';
-import { closeDatabase, db } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { backupDatabase } from '../src/db/backup.js';
-import { networkMetrics } from '../src/db/schema/index.js';
 import { env } from '../src/config/env.js';
 import { listAgentInstances, registerAgent, revokeAgentInstance } from '../src/services/agent.service.js';
 import { purgeExpiredTelemetry } from '../src/jobs/maintenance.job.js';
+import { serverSession } from '../src/session/sessionStore.js';
 
 describe('NetWatch Server Phase 7 Maintenance, Backup, and Agent Revocation', () => {
   beforeAll(async () => {
@@ -30,39 +30,46 @@ describe('NetWatch Server Phase 7 Maintenance, Backup, and Agent Revocation', ()
     fs.rmSync(tempDbDir, { recursive: true, force: true });
   });
 
-  it('purges telemetry older than retentionDays while keeping recent metrics', async () => {
+  it('purges session telemetry older than retentionDays while keeping recent metrics', async () => {
     const oldDate = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
     const recentDate = new Date().toISOString();
 
-    db.insert(networkMetrics)
-      .values([
-        {
-          target: '1.1.1.1',
-          targetType: 'external_dns',
-          latencyMs: 12,
-          packetLossPercent: 0,
-          isReachable: true,
-          measurementSource: 'test',
-          measuredAt: oldDate,
-        },
-        {
-          target: '1.1.1.1',
-          targetType: 'external_dns',
-          latencyMs: 14,
-          packetLossPercent: 0,
-          isReachable: true,
-          measurementSource: 'test',
-          measuredAt: recentDate,
-        },
-      ])
-      .run();
+    serverSession.networkMetrics = [
+      {
+        id: serverSession.nextIds.metric++,
+        target: '1.1.1.1',
+        targetType: 'external_dns',
+        latencyMs: 12,
+        packetLossPercent: 0,
+        isReachable: true,
+        rxBytes: null,
+        txBytes: null,
+        rxRateBps: null,
+        txRateBps: null,
+        measurementSource: 'test',
+        measuredAt: oldDate,
+      },
+      {
+        id: serverSession.nextIds.metric++,
+        target: '1.1.1.1',
+        targetType: 'external_dns',
+        latencyMs: 14,
+        packetLossPercent: 0,
+        isReachable: true,
+        rxBytes: null,
+        txBytes: null,
+        rxRateBps: null,
+        txRateBps: null,
+        measurementSource: 'test',
+        measuredAt: recentDate,
+      },
+    ];
 
     const result = await purgeExpiredTelemetry(Date.now());
     expect(result.deletedNetworkMetrics).toBe(1);
 
-    const remaining = db.select().from(networkMetrics).all();
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].measuredAt).toBe(recentDate);
+    expect(serverSession.networkMetrics).toHaveLength(1);
+    expect(serverSession.networkMetrics[0].measuredAt).toBe(recentDate);
   });
 
   it('creates an online SQLite backup file', async () => {

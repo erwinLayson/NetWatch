@@ -50,7 +50,7 @@ export function NetworkMonitoringPage() {
         );
         setData(res.data.data);
       } catch {
-        if (!silent) setError('Unable to load network monitoring metrics.');
+        setError('Unable to load network monitoring metrics.');
       } finally {
         if (!silent) setLoading(false);
       }

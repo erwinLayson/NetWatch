@@ -6,7 +6,8 @@ import {
 import { Mw301rClient } from '../adapters/mercusys-mw301r/mw301r.client.js';
 import type { Mw301rDeviceInfo, Mw301rTransport } from '../adapters/mercusys-mw301r/mw301r.types.js';
 import { db } from '../db/index.js';
-import { devices, networkConfigurations, routers } from '../db/schema/index.js';
+import { networkConfigurations, routers } from '../db/schema/index.js';
+import { serverSession } from '../session/sessionStore.js';
 import { inspectRouterHttpEndpoint, type RouterHttpInspection } from '../utils/routerInspector.js';
 import { hasSavedCredentialsOnDisk } from './router-credentials.service.js';
 
@@ -30,7 +31,11 @@ export async function resolveDefaultGatewayCandidate(): Promise<{
   ]);
 
   return {
-    ipAddress: netConfig?.gatewayIp || routerRow?.ipAddress || '192.168.0.1',
+    ipAddress:
+      serverSession.activeRouter?.ipAddress ||
+      netConfig?.gatewayIp ||
+      routerRow?.ipAddress ||
+      '192.168.0.1',
     subnetCidr: netConfig?.subnetCidr ?? null,
   };
 }
@@ -58,12 +63,15 @@ export async function discoverRouterGateway(
     ((ip: string, port: number) =>
       new Mw301rClient(ip, port, hooks?.transport).readPublicDeviceInfo());
 
-  const [inspection, mw301rInfo, matchedDevice, existingRouter] = await Promise.all([
+  const [inspection, mw301rInfo, existingRouter] = await Promise.all([
     inspectHttp(targetIp, httpPort, httpsPort),
     readMw301rInfo(targetIp, httpPort),
-    db.select().from(devices).where(eq(devices.currentIp, targetIp)).get(),
     db.select().from(routers).where(eq(routers.ipAddress, targetIp)).get(),
   ]);
+
+  const matchedDevice = serverSession.devices.find((d) => d.currentIp === targetIp);
+  const activeSessionRouter =
+    serverSession.activeRouter?.ipAddress === targetIp ? serverSession.activeRouter : null;
 
   const isReachable =
     Boolean(mw301rInfo) || inspection.httpAdminReachable || inspection.httpsAdminReachable;
@@ -82,7 +90,11 @@ export async function discoverRouterGateway(
 
   return {
     ipAddress: targetIp,
-    macAddress: matchedDevice?.macAddress ?? existingRouter?.macAddress ?? null,
+    macAddress:
+      matchedDevice?.macAddress ??
+      activeSessionRouter?.macAddress ??
+      existingRouter?.macAddress ??
+      null,
     subnetCidr: options.subnetCidr ?? fallback.subnetCidr,
     interfaceName: options.interfaceName ?? null,
     ssid: options.ssid ?? null,

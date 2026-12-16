@@ -22,9 +22,11 @@ import {
 import { detectLocalNetworkInterfaces, selectPrimaryNetworkInterface } from '../services/network-interface';
 import { standaloneEventBus } from './eventBus';
 import {
+  getStandaloneSessionEpoch,
   getStandaloneState,
   hasStandaloneCredentials,
   mutateStandaloneState,
+  type StandaloneDeviceRow,
   type StandaloneMetricRow,
 } from './storage';
 
@@ -141,7 +143,7 @@ export function buildStandaloneRouterStatus(
 
 export async function standaloneProcessDiscoveryBatch(
   incomingDevices: StandaloneDiscoveredDeviceInput[],
-  options: { markAbsentAsOffline?: boolean } = {}
+  options: { markAbsentAsOffline?: boolean; replaceAll?: boolean } = {}
 ): Promise<{ createdCount: number; updatedCount: number }> {
   const eventsToEmit: Array<{ event: string; payload: unknown }> = [];
 
@@ -178,6 +180,113 @@ export async function standaloneProcessDiscoveryBatch(
         state.networkEvents.length = 500;
       }
     };
+
+    if (options.replaceAll) {
+      const previousByMac = new Map<string, StandaloneDeviceRow>();
+      const previousByTemp = new Map<string, StandaloneDeviceRow>();
+      for (const dev of state.devices) {
+        if (dev.macAddress) previousByMac.set(dev.macAddress, dev);
+        if (dev.tempIdentifier) previousByTemp.set(dev.tempIdentifier, dev);
+      }
+
+      const nextDevices: StandaloneDeviceRow[] = [];
+      const findInBatch = (mac: string | null, tempId: string | null, ip: string | null) => {
+        let match = mac ? nextDevices.find((d) => d.macAddress === mac) : undefined;
+        if (!match && tempId) {
+          match = nextDevices.find((d) => d.tempIdentifier === tempId);
+        }
+        if (!match && mac && ip) {
+          match = nextDevices.find((d) => d.tempIdentifier === `ip:${ip}`);
+        }
+        return match;
+      };
+
+      for (const item of incomingDevices) {
+        const normalizedMac = normalizeMacAddress(item.macAddress);
+        const fallbackTempId =
+          item.tempIdentifier ?? (item.ipAddress ? `ip:${item.ipAddress}` : null);
+        const existingInBatch = findInBatch(normalizedMac, fallbackTempId, item.ipAddress ?? null);
+        if (existingInBatch) {
+          const upgradedMac = normalizedMac ?? existingInBatch.macAddress;
+          existingInBatch.macAddress = upgradedMac;
+          existingInBatch.tempIdentifier = upgradedMac
+            ? null
+            : existingInBatch.tempIdentifier ?? fallbackTempId;
+          existingInBatch.currentIp = item.ipAddress ?? existingInBatch.currentIp;
+          existingInBatch.hostname = item.hostname ?? existingInBatch.hostname;
+          existingInBatch.manufacturer =
+            item.manufacturer ?? existingInBatch.manufacturer ?? lookupManufacturer(upgradedMac);
+          if (existingInBatch.deviceType === 'unknown' && item.deviceType) {
+            existingInBatch.deviceType = item.deviceType;
+          }
+          if (item.status === 'online') {
+            existingInBatch.status = 'online';
+            existingInBatch.consecutiveFailures = 0;
+            existingInBatch.lastSeenAt = item.seenAt;
+          }
+          existingInBatch.updatedAt = now;
+          continue;
+        }
+
+        const prev =
+          (normalizedMac ? previousByMac.get(normalizedMac) : undefined) ??
+          (fallbackTempId ? previousByTemp.get(fallbackTempId) : undefined);
+
+        const id = prev?.id ?? state.nextIds.device++;
+        const inserted: StandaloneDeviceRow = {
+          id,
+          macAddress: normalizedMac,
+          tempIdentifier: normalizedMac ? null : fallbackTempId,
+          currentIp: item.ipAddress ?? null,
+          hostname: item.hostname ?? prev?.hostname ?? null,
+          customName: prev?.customName ?? null,
+          manufacturer:
+            item.manufacturer ?? prev?.manufacturer ?? lookupManufacturer(normalizedMac),
+          deviceType:
+            item.deviceType && item.deviceType !== 'unknown'
+              ? item.deviceType
+              : prev?.deviceType ?? 'unknown',
+          status: item.status,
+          consecutiveFailures: item.status === 'online' ? 0 : 1,
+          isTrusted: prev?.isTrusted ?? false,
+          isBlocked: prev?.isBlocked ?? false,
+          discoveryMethod: item.discoveryMethod,
+          notes: prev?.notes ?? null,
+          firstSeenAt: prev?.firstSeenAt ?? item.seenAt,
+          lastSeenAt: item.seenAt,
+          createdAt: prev?.createdAt ?? item.seenAt,
+          updatedAt: now,
+        };
+        nextDevices.push(inserted);
+
+        if (prev) {
+          updatedCount += 1;
+        } else {
+          createdCount += 1;
+          pushEvent(
+            'device_discovered',
+            'info',
+            `New device discovered: ${inserted.hostname || inserted.currentIp || inserted.macAddress || 'Unknown'}`,
+            `Discovered via ${inserted.discoveryMethod}${inserted.macAddress ? ` (${inserted.macAddress})` : ''}.`,
+            id,
+            {
+              ipAddress: inserted.currentIp,
+              macAddress: inserted.macAddress,
+              manufacturer: inserted.manufacturer,
+            }
+          );
+          eventsToEmit.push({
+            event: SOCKET_EVENTS.DEVICE_DISCOVERED,
+            payload: toPublicDevice(inserted),
+          });
+        }
+      }
+
+      const nextDeviceIds = new Set(nextDevices.map((d) => d.id));
+      state.devices = nextDevices;
+      state.deviceConnections = state.deviceConnections.filter((c) => nextDeviceIds.has(c.deviceId));
+      return { createdCount, updatedCount };
+    }
 
     for (const item of incomingDevices) {
       const normalizedMac = normalizeMacAddress(item.macAddress);
@@ -510,12 +619,24 @@ export async function standaloneProcessMetricsBatch(
 let prevTrafficSample: { rxBytes: number; txBytes: number; timestampMs: number } | null = null;
 let discoveryActive = false;
 let monitoringActive = false;
+let discoveryCycleSeq = 0;
+let monitoringCycleSeq = 0;
+
+export function resetStandaloneLanEngineState(): void {
+  prevTrafficSample = null;
+  discoveryActive = false;
+  monitoringActive = false;
+  discoveryCycleSeq += 1;
+  monitoringCycleSeq += 1;
+}
 
 export async function runStandaloneDiscoveryCycle(options?: {
   extraRouterDevices?: StandaloneDiscoveredDeviceInput[];
 }): Promise<{ createdCount: number; updatedCount: number; scannedCount: number }> {
   if (discoveryActive) return { createdCount: 0, updatedCount: 0, scannedCount: 0 };
   discoveryActive = true;
+  const epochAtStart = getStandaloneSessionEpoch();
+  const cycleSeq = ++discoveryCycleSeq;
 
   try {
     const state = await getStandaloneState();
@@ -569,12 +690,17 @@ export async function runStandaloneDiscoveryCycle(options?: {
       }
     }
 
+    // Discard stale async responses if session was cleared or superseded mid-scan
+    if (getStandaloneSessionEpoch() !== epochAtStart || cycleSeq !== discoveryCycleSeq) {
+      return { createdCount: 0, updatedCount: 0, scannedCount: 0 };
+    }
+
     if (batch.length === 0) {
       return { createdCount: 0, updatedCount: 0, scannedCount: 0 };
     }
 
     const res = await standaloneProcessDiscoveryBatch(batch, {
-      markAbsentAsOffline: isTauriRuntime(),
+      replaceAll: true,
     });
     return { ...res, scannedCount: batch.length };
   } finally {
@@ -585,6 +711,8 @@ export async function runStandaloneDiscoveryCycle(options?: {
 export async function runStandaloneMonitoringCycle(): Promise<{ inserted: number }> {
   if (monitoringActive) return { inserted: 0 };
   monitoringActive = true;
+  const epochAtStart = getStandaloneSessionEpoch();
+  const cycleSeq = ++monitoringCycleSeq;
 
   try {
     const state = await getStandaloneState();
@@ -646,6 +774,10 @@ export async function runStandaloneMonitoringCycle(): Promise<{ inserted: number
           measuredAt: counters.measuredAt,
         });
       }
+    }
+
+    if (getStandaloneSessionEpoch() !== epochAtStart || cycleSeq !== monitoringCycleSeq) {
+      return { inserted: 0 };
     }
 
     if (metrics.length === 0) {

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Radar, RefreshCw, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Radar, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { SOCKET_EVENTS, type ApiResponse, type NetworkDevice, type RouterCapabilities } from '@netwatch/shared';
 import { api } from '../../lib/api';
 import { getConnectionMode } from '../../lib/connectionMode';
 import { saveTextFileWithDialog } from '../../lib/desktop';
 import { serializeDevicesToCsv } from '../../lib/exportDevices';
-import { readOfflineCache, writeOfflineCache } from '../../lib/offlineCache';
 import { useSocket } from '../../contexts/SocketContext';
 import { PageHeader } from '../../components/PageHeader';
 import { DeviceTable } from './components/DeviceTable';
@@ -29,12 +28,13 @@ export function ConnectedDevicesPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [scanningLan, setScanningLan] = useState(false);
-  const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedDevice, setSelectedDevice] = useState<NetworkDevice | null>(null);
+  const fetchSeqRef = useRef(0);
   const isStandalone = getConnectionMode() === 'standalone';
 
   const fetchDevices = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -42,20 +42,16 @@ export function ConnectedDevicesPage() {
         api.get<ApiResponse<NetworkDevice[]>>('/devices'),
         api.get<ApiResponse<RouterCapabilities>>('/router/capabilities').catch(() => null),
       ]);
+      if (seq !== fetchSeqRef.current) return;
       setDevices(devicesRes.data.data);
-      setCachedAt(null);
-      writeOfflineCache('devices', devicesRes.data.data);
       if (capsRes) setRouterCapabilities(capsRes.data.data);
     } catch {
-      const cached = readOfflineCache<NetworkDevice[]>('devices');
-      if (cached) {
-        setDevices(cached.data);
-        setCachedAt(cached.savedAt);
-      } else {
-        setError('Unable to load discovered devices from backend.');
-      }
+      if (seq !== fetchSeqRef.current) return;
+      setError('Unable to load discovered devices from backend.');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -135,6 +131,19 @@ export function ConnectedDevicesPage() {
     }
   };
 
+  const handleClearDevices = async () => {
+    fetchSeqRef.current += 1;
+    setLoading(false);
+    setError(null);
+    setSelectedDevice(null);
+    setDevices([]);
+    try {
+      await api.delete('/network/session');
+    } catch {
+      // Session state in memory is already cleared
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -178,16 +187,20 @@ export function ConnectedDevicesPage() {
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Refresh
             </button>
+            {devices.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void handleClearDevices()}
+                aria-label="Clear session scan results"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear
+              </button>
+            ) : null}
           </div>
         }
       />
-
-      {cachedAt ? (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          Offline mode: backend unreachable. Showing cached snapshot from{' '}
-          {new Date(cachedAt).toLocaleString()}.
-        </div>
-      ) : null}
 
       <div className="mb-3.5 flex flex-col gap-2.5 sm:mb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">

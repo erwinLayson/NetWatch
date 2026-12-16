@@ -33,7 +33,7 @@ export function NetworkEventsPage() {
         );
         setEvents(res.data.data);
       } catch {
-        if (!silent) setError('Unable to load network events.');
+        setError('Unable to load network events.');
       } finally {
         if (!silent) setLoading(false);
       }

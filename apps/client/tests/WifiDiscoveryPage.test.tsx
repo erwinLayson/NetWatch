@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../src/contexts/ThemeContext';
 import { WifiDiscoveryPage } from '../src/features/wifi-discovery/WifiDiscoveryPage';
 import { api } from '../src/lib/api';
+import { loadSavedWorkspaceConnection } from '../src/services/router-connection';
 import { scanWifiNetworks } from '../src/services/wifi.service';
 import { detectLocalNetworkInterfaces } from '../src/services/network-interface';
 
@@ -215,13 +216,14 @@ describe('WifiDiscoveryPage & Router Selection Workflow', () => {
 
     // Re-select connected WiFi & authenticate with MW301R
     fireEvent.click(screen.getByRole('button', { name: /Adjong PrivateWifi/i }));
-    fireEvent.change(screen.getByLabelText(/Router Administrator Password/i), {
+    fireEvent.change(await screen.findByLabelText(/Router Administrator Password/i), {
       target: { value: 'RouterSecret123' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Connect & Open Dashboard/i }));
 
     expect(await screen.findByText('Overview Dashboard Ready')).toBeInTheDocument();
-    expect(localStorage.getItem('netwatch_active_connection_v1')).toContain('192.168.0.1');
+    expect(loadSavedWorkspaceConnection()?.ipAddress).toBe('192.168.0.1');
+    expect(localStorage.getItem('netwatch_active_connection_v1')).toBeNull();
   });
 
   it('displays invalid router password errors gracefully and supports unreachable/unsupported states', async () => {

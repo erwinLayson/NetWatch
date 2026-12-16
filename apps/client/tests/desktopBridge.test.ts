@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { NetworkDevice } from '@netwatch/shared';
 import { isTauriDesktop } from '../src/lib/desktop';
 import { serializeDevicesToCsv } from '../src/lib/exportDevices';
-import { readOfflineCache, writeOfflineCache } from '../src/lib/offlineCache';
+import { purgeLegacyScanPersistence } from '../src/lib/sessionCleanup';
 
-describe('Desktop Bridge & Offline Cache Utilities', () => {
+describe('Desktop Bridge & Session Cleanup Utilities', () => {
   it('detects standard web environment when Tauri internals are absent', () => {
     expect(isTauriDesktop()).toBe(false);
   });
@@ -40,10 +40,17 @@ describe('Desktop Bridge & Offline Cache Utilities', () => {
     expect(lines[1]).toContain('00:EB:D8:BA:3F:96');
   });
 
-  it('writes and reads offline cache snapshots', () => {
-    writeOfflineCache('test_snapshot', { ok: true, count: 3 });
-    const cached = readOfflineCache<{ ok: boolean; count: number }>('test_snapshot');
-    expect(cached?.data).toEqual({ ok: true, count: 3 });
-    expect(cached?.savedAt).toBeTypeOf('string');
+  it('purges legacy scan cache keys without touching persistent theme or mode preferences', async () => {
+    localStorage.setItem('netwatch_theme', 'dark');
+    localStorage.setItem('netwatch_offline_cache_v1_overview', '{"cached":true}');
+    localStorage.setItem('netwatch_active_connection_v1', '{"routerIp":"192.168.0.1"}');
+    localStorage.setItem('netwatch_standalone_snapshot_v1', '{"devices":[]}');
+
+    await purgeLegacyScanPersistence();
+
+    expect(localStorage.getItem('netwatch_offline_cache_v1_overview')).toBeNull();
+    expect(localStorage.getItem('netwatch_active_connection_v1')).toBeNull();
+    expect(localStorage.getItem('netwatch_standalone_snapshot_v1')).toBeNull();
+    expect(localStorage.getItem('netwatch_theme')).toBe('dark');
   });
 });

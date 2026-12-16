@@ -10,15 +10,14 @@ const tempDbDir = await vi.hoisted(async () => {
 });
 
 import fs from 'node:fs';
-import { eq } from 'drizzle-orm';
-import { closeDatabase, db } from '../src/db/index.js';
+import { closeDatabase } from '../src/db/index.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { agentInstances } from '../src/db/schema/index.js';
 import { env } from '../src/config/env.js';
 import { registerAgent } from '../src/services/agent.service.js';
 import { listNetworkEvents } from '../src/services/event.service.js';
 import { checkStaleAgents } from '../src/jobs/agentWatchdog.job.js';
+import { serverSession } from '../src/session/sessionStore.js';
 
 describe('NetWatch Server Phase 4 Agent Watchdog', () => {
   beforeAll(async () => {
@@ -40,22 +39,16 @@ describe('NetWatch Server Phase 4 Agent Watchdog', () => {
       version: '0.1.0',
     });
 
-    // Simulate lastHeartbeatAt 2 minutes in the past
+    // Simulate lastHeartbeatAt 2 minutes in the past inside session runtime store
     const oldTs = new Date(Date.now() - 120_000).toISOString();
-    db.update(agentInstances)
-      .set({ lastHeartbeatAt: oldTs })
-      .where(eq(agentInstances.id, reg.agent.id))
-      .run();
+    const runtime = serverSession.agentRuntimeById.get(reg.agent.id);
+    expect(runtime).toBeDefined();
+    runtime!.lastHeartbeatAt = oldTs;
 
     const marked = await checkStaleAgents(Date.now());
     expect(marked).toBe(1);
 
-    const updated = db
-      .select()
-      .from(agentInstances)
-      .where(eq(agentInstances.id, reg.agent.id))
-      .get();
-    expect(updated?.status).toBe('offline');
+    expect(serverSession.agentRuntimeById.get(reg.agent.id)?.status).toBe('offline');
 
     const events = await listNetworkEvents({ eventType: 'agent_disconnected' });
     expect(events.length).toBeGreaterThanOrEqual(1);
