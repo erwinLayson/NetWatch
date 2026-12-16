@@ -308,6 +308,64 @@ class NetwatchMobilePlugin(private val activity: Activity) : Plugin(activity) {
         return mac
     }
 
+    /**
+     * Passively reads optional WPS Information Element (Vendor IE 221, OUI 00:50:F2:04)
+     * from 802.11 scan results on Android 11+ (API 30+). Does not trigger WPS pairing.
+     */
+    private fun extractPassiveWpsInfo(sr: ScanResult): Pair<String?, String?> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return null to null
+        }
+        return try {
+            var manufacturer: String? = null
+            var modelName: String? = null
+            var modelNumber: String? = null
+            for (ie in sr.informationElements) {
+                if (ie.id != 221) continue
+                val buf = ie.bytes ?: continue
+                if (buf.remaining() < 4) continue
+                val bytes = ByteArray(buf.remaining())
+                buf.get(bytes)
+                // Microsoft WPS OUI: 00 50 F2 04
+                if (bytes[0] != 0x00.toByte() ||
+                    bytes[1] != 0x50.toByte() ||
+                    bytes[2] != 0xF2.toByte() ||
+                    bytes[3] != 0x04.toByte()
+                ) {
+                    continue
+                }
+                var offset = 4
+                while (offset + 4 <= bytes.size) {
+                    val attrId = ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+                    val attrLen = ((bytes[offset + 2].toInt() and 0xFF) shl 8) or (bytes[offset + 3].toInt() and 0xFF)
+                    offset += 4
+                    if (attrLen < 0 || offset + attrLen > bytes.size) break
+                    if (attrLen in 1..64) {
+                        val text = String(bytes, offset, attrLen, Charsets.UTF_8)
+                            .trim { it <= ' ' || it == '\u0000' }
+                        if (text.isNotEmpty()) {
+                            when (attrId) {
+                                0x1021 -> manufacturer = text
+                                0x1023 -> modelName = text
+                                0x1024 -> modelNumber = text
+                            }
+                        }
+                    }
+                    offset += attrLen
+                }
+            }
+            val resolvedModel = when {
+                !modelName.isNullOrEmpty() && !modelNumber.isNullOrEmpty() &&
+                    !modelName.contains(modelNumber, ignoreCase = true) -> "$modelName ($modelNumber)"
+                !modelName.isNullOrEmpty() -> modelName
+                else -> modelNumber
+            }
+            manufacturer to resolvedModel
+        } catch (_: Exception) {
+            null to null
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun getConnectedWifiInfo(
         cm: ConnectivityManager?,
@@ -440,6 +498,7 @@ class NetwatchMobilePlugin(private val activity: Activity) : Plugin(activity) {
             val signalPercent = rssiToPercent(rssi)
             val (security, cipher) = parseCapabilitiesSecurity(sr.capabilities)
             val radioType = mapWifiStandard(sr)
+            val (wpsManufacturer, wpsModelName) = extractPassiveWpsInfo(sr)
 
             val isConnected = (connBssid != null && bssid != null && bssid.equals(connBssid, ignoreCase = true)) ||
                 (connInfo != null && !isHidden && !connHidden && ssid == connSsid)
@@ -462,6 +521,8 @@ class NetwatchMobilePlugin(private val activity: Activity) : Plugin(activity) {
                 put("channel", channel ?: JSONObject.NULL)
                 put("interfaceName", ifaceName)
                 put("isConnected", isConnected)
+                put("wpsManufacturer", wpsManufacturer ?: JSONObject.NULL)
+                put("wpsModelName", wpsModelName ?: JSONObject.NULL)
             }
 
             if (isConnected && connectedNetworkObj == null) {

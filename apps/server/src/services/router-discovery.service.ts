@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import {
   classifyRouterDiscoveryCandidate,
+  lookupManufacturer,
   type RouterDiscoveryCandidate,
 } from '@netwatch/shared';
 import { Mw301rClient } from '../adapters/mercusys-mw301r/mw301r.client.js';
@@ -78,6 +79,12 @@ export async function discoverRouterGateway(
   const httpAdminReachable = Boolean(mw301rInfo) || inspection.httpAdminReachable;
   const httpsAdminReachable = inspection.httpsAdminReachable;
 
+  const gatewayMac =
+    matchedDevice?.macAddress ??
+    activeSessionRouter?.macAddress ??
+    existingRouter?.macAddress ??
+    null;
+
   const classification = classifyRouterDiscoveryCandidate({
     targetIp,
     httpPort,
@@ -85,16 +92,13 @@ export async function discoverRouterGateway(
     isReachable,
     detectedBanner: inspection.detectedBanner,
     detectedModelHint: inspection.detectedModelHint,
+    gatewayMacVendor: lookupManufacturer(gatewayMac),
     mw301rInfo,
   });
 
   return {
     ipAddress: targetIp,
-    macAddress:
-      matchedDevice?.macAddress ??
-      activeSessionRouter?.macAddress ??
-      existingRouter?.macAddress ??
-      null,
+    macAddress: gatewayMac,
     subnetCidr: options.subnetCidr ?? fallback.subnetCidr,
     interfaceName: options.interfaceName ?? null,
     ssid: options.ssid ?? null,

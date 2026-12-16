@@ -23,6 +23,9 @@ export interface WifiNetwork {
   channel: number | null;
   interfaceName: string;
   isConnected: boolean;
+  vendorName?: string | null;
+  wpsManufacturer?: string | null;
+  wpsModelName?: string | null;
 }
 
 export interface WifiInterfaceInfo {

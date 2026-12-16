@@ -66,3 +66,21 @@ export async function tcpProbeAnyPort(
   }
   return false;
 }
+
+export const DEVICE_SERVICE_PORTS = [
+  80, 443, 62078, 8008, 8009, 8060, 9100, 631, 515, 445, 3389, 22, 5555,
+];
+
+/**
+ * Probes signature service ports in parallel on a discovered LAN host to enrich device classification.
+ */
+export async function probeOpenPorts(
+  ip: string,
+  ports: number[] = DEVICE_SERVICE_PORTS,
+  timeoutMs = 250
+): Promise<number[]> {
+  const results = await Promise.all(
+    ports.map(async (port) => ((await tcpProbePort(ip, port, timeoutMs)) ? port : null))
+  );
+  return results.filter((p): p is number => p !== null);
+}

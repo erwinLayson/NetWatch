@@ -249,6 +249,11 @@ export function WifiNetworkList({
                     </span>
                     <span>{formatWifiBandAndChannel(net)}</span>
                     {net.radioType ? <span>{net.radioType}</span> : null}
+                    {net.vendorName || net.wpsModelName ? (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {[net.vendorName, net.wpsModelName].filter(Boolean).join(' · ')}
+                      </span>
+                    ) : null}
                     <span className="font-mono">BSSID: {net.bssid || 'Unavailable'}</span>
                   </div>
                 </button>

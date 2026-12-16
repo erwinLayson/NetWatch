@@ -11,6 +11,7 @@ function mapDeviceRow(row: SessionDeviceRow): NetworkDevice {
     hostname: row.hostname,
     customName: row.customName,
     manufacturer: row.manufacturer,
+    model: row.model,
     deviceType: row.deviceType,
     status: row.status,
     isTrusted: row.isTrusted,

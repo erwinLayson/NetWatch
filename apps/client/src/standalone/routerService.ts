@@ -5,6 +5,7 @@ import {
   blockMacOnMw301r,
   classifyRouterDiscoveryCandidate,
   fetchMw301rConnectedDevices,
+  lookupManufacturer,
   normalizeMacAddress,
   parseRouterBannerHint,
   unblockMacOnMw301r,
@@ -83,6 +84,9 @@ export interface StandaloneRouterHooks {
     latencyMs: number | null;
     detectedBanner: string | null;
     detectedModelHint: string | null;
+    ssdpManufacturer?: string | null;
+    ssdpModelName?: string | null;
+    ssdpModelNumber?: string | null;
   }>;
   readMw301rInfo?: (ipAddress: string, httpPort: number) => Promise<Mw301rDeviceInfo | null>;
 }
@@ -91,13 +95,16 @@ async function defaultProbeHttp(ipAddress: string, httpPort: number, httpsPort: 
   if (isTauriRuntime()) {
     const res = await probeRouterEndpointNative(ipAddress, httpPort, httpsPort);
     if (res) {
-      const parsed = parseRouterBannerHint(res.serverHeader, res.htmlSnippet);
+      const parsed = parseRouterBannerHint(res.serverHeader, res.htmlSnippet, res.extraHeaders);
       return {
         httpAdminReachable: res.httpAdminReachable,
         httpsAdminReachable: res.httpsAdminReachable,
         latencyMs: res.latencyMs,
         detectedBanner: parsed.detectedBanner,
         detectedModelHint: parsed.detectedModelHint,
+        ssdpManufacturer: res.ssdpManufacturer ?? null,
+        ssdpModelName: res.ssdpModelName ?? null,
+        ssdpModelNumber: res.ssdpModelNumber ?? null,
       };
     }
   }
@@ -111,8 +118,18 @@ async function defaultProbeHttp(ipAddress: string, httpPort: number, httpsPort: 
       signal: AbortSignal.timeout(2200),
     });
     const latencyMs = Math.max(1, Math.round(performance.now() - started));
+    const extraHeaders = [
+      res.headers.get('www-authenticate'),
+      res.headers.get('x-powered-by'),
+    ]
+      .filter(Boolean)
+      .join(' | ');
     const body = await res.text();
-    const parsed = parseRouterBannerHint(res.headers.get('server'), body.slice(0, 8192));
+    const parsed = parseRouterBannerHint(
+      res.headers.get('server'),
+      body.slice(0, 16384),
+      extraHeaders || null
+    );
     return {
       httpAdminReachable: true,
       httpsAdminReachable: false,
@@ -168,16 +185,6 @@ export async function standaloneDiscoverRouterGateway(
   const httpAdminReachable = Boolean(mw301rInfo) || inspection.httpAdminReachable;
   const httpsAdminReachable = inspection.httpsAdminReachable;
 
-  const classification = classifyRouterDiscoveryCandidate({
-    targetIp,
-    httpPort,
-    httpsPort,
-    isReachable,
-    detectedBanner: inspection.detectedBanner,
-    detectedModelHint: inspection.detectedModelHint,
-    mw301rInfo,
-  });
-
   const matchedDevice = state.devices.find((d) => d.currentIp === targetIp);
   const savedConfig = getSavedRouterConfig();
   const existingRouter =
@@ -186,10 +193,25 @@ export async function standaloneDiscoverRouterGateway(
       : savedConfig && savedConfig.ipAddress === targetIp
         ? buildSessionRouterRowFromSaved(savedConfig)
         : null;
+  const gatewayMac = matchedDevice?.macAddress ?? existingRouter?.macAddress ?? null;
+
+  const classification = classifyRouterDiscoveryCandidate({
+    targetIp,
+    httpPort,
+    httpsPort,
+    isReachable,
+    detectedBanner: inspection.detectedBanner,
+    detectedModelHint: inspection.detectedModelHint,
+    ssdpManufacturer: inspection.ssdpManufacturer ?? null,
+    ssdpModelName: inspection.ssdpModelName ?? null,
+    ssdpModelNumber: inspection.ssdpModelNumber ?? null,
+    gatewayMacVendor: lookupManufacturer(gatewayMac),
+    mw301rInfo,
+  });
 
   return {
     ipAddress: targetIp,
-    macAddress: matchedDevice?.macAddress ?? existingRouter?.macAddress ?? null,
+    macAddress: gatewayMac,
     subnetCidr: options.subnetCidr ?? null,
     interfaceName: options.interfaceName ?? null,
     ssid: options.ssid ?? null,

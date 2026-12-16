@@ -1,11 +1,15 @@
 import type { z } from 'zod';
-import { discoveredDeviceInputSchema, normalizeMacAddress } from '@netwatch/shared';
+import {
+  classifyNetworkDevice,
+  discoveredDeviceInputSchema,
+  normalizeMacAddress,
+} from '@netwatch/shared';
 import type { DetectedInterface } from '../types/index.js';
 import { enumerateSubnetHosts, isIpInSubnet } from '../utils/subnetHosts.utils.js';
 import { inspectArpTable } from './arpScanner.js';
 import { resolveHostname } from './hostnameResolver.js';
-import { lookupManufacturer } from './ouiLookup.js';
-import { pingHost, tcpProbeAnyPort } from './pingProbe.js';
+import { pingHost, probeOpenPorts } from './pingProbe.js';
+import { discoverSsdpLanMetadata } from './ssdpScanner.js';
 
 export type DiscoveredDevicePayload = z.infer<typeof discoveredDeviceInputSchema>;
 
@@ -40,11 +44,14 @@ export async function scanLocalNetwork(
 
   const hosts = enumerateSubnetHosts(cidr, 254);
 
-  // 1. Controlled ICMP ping sweep to refresh ARP neighbor table and measure reachability
-  const pingResults = await runWithConcurrency(hosts, concurrency, async (ip) => {
-    const res = await pingHost(ip, pingTimeoutMs);
-    return { ip, ...res };
-  });
+  // 1. Run ICMP ping sweep and passive LAN SSDP discovery in parallel
+  const [pingResults, ssdpMap] = await Promise.all([
+    runWithConcurrency(hosts, concurrency, async (ip) => {
+      const res = await pingHost(ip, pingTimeoutMs);
+      return { ip, ...res };
+    }),
+    discoverSsdpLanMetadata(600),
+  ]);
 
   const reachableIps = new Set(pingResults.filter((r) => r.reachable).map((r) => r.ip));
 
@@ -64,8 +71,13 @@ export async function scanLocalNetwork(
     reachableIps.add(iface.ip4);
   }
 
-  // 3. Combine candidate IPs (ping-reachable + ARP neighbors)
+  // 3. Combine candidate IPs (ping-reachable + ARP neighbors + SSDP responders in subnet)
   const candidateIps = new Set<string>([...reachableIps, ...arpByIp.keys()]);
+  for (const ssdpIp of ssdpMap.keys()) {
+    if (isIpInSubnet(ssdpIp, cidr)) {
+      candidateIps.add(ssdpIp);
+    }
+  }
 
   const seenAt = new Date().toISOString();
   const discovered = await runWithConcurrency(Array.from(candidateIps), 12, async (ip) => {
@@ -73,26 +85,37 @@ export async function scanLocalNetwork(
     let isOnline = reachableIps.has(ip);
     let discoveryMethod: DiscoveredDevicePayload['discoveryMethod'] = isOnline ? 'icmp' : 'arp';
 
-    // If in ARP table but didn't answer ICMP, try lightweight TCP probe
-    if (!isOnline && macAddress) {
-      const tcpUp = await tcpProbeAnyPort(ip, [80, 443, 445, 22], 400);
-      if (tcpUp) {
-        isOnline = true;
-        discoveryMethod = 'tcp';
-      }
+    const openPorts = await probeOpenPorts(ip, undefined, 250);
+    if (!isOnline && openPorts.length > 0) {
+      isOnline = true;
+      discoveryMethod = 'tcp';
     }
 
-    const hostname = await resolveHostname(ip, 700);
-    const manufacturer = lookupManufacturer(macAddress);
+    const ssdp = ssdpMap.get(ip);
+    const resolvedHostname = await resolveHostname(ip, 700);
+    const hostname = resolvedHostname ?? ssdp?.friendlyName ?? null;
     const isGateway = iface.defaultGateway === ip;
+
+    const classification = classifyNetworkDevice({
+      ipAddress: ip,
+      macAddress,
+      hostname,
+      openPorts,
+      ssdpManufacturer: ssdp?.manufacturer,
+      ssdpModelName: ssdp?.modelName,
+      ssdpModelNumber: ssdp?.modelNumber,
+      ssdpDeviceType: ssdp?.deviceType,
+      isGateway,
+    });
 
     return {
       macAddress,
       tempIdentifier: macAddress ? null : `ip:${ip}`,
       ipAddress: ip,
       hostname,
-      manufacturer,
-      deviceType: isGateway ? ('router' as const) : ('unknown' as const),
+      manufacturer: classification.manufacturer,
+      model: classification.model,
+      deviceType: classification.deviceType,
       status: isOnline ? ('online' as const) : ('unreachable' as const),
       discoveryMethod,
       seenAt,

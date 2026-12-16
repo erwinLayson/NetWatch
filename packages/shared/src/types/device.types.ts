@@ -12,6 +12,7 @@ export interface NetworkDevice {
   hostname: string | null;
   customName: string | null;
   manufacturer: string | null;
+  model?: string | null;
   deviceType: DeviceType;
   status: DeviceStatus;
   isTrusted: boolean;

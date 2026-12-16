@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NetWatch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.netwatch.desktop",
   "build": {
     "beforeDevCommand": "pnpm --config.verify-deps-before-run=false dev",
@@ -27,7 +27,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "publisher": "NetWatch",
     "shortDescription": "Local WiFi Network Monitoring and Management System",
     "longDescription": "Monitor WiFi connectivity, discover LAN devices, track latency and packet loss, and manage supported routers from a standalone desktop or mobile application.",

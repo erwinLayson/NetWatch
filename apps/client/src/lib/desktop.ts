@@ -48,7 +48,11 @@ export interface RouterEndpointProbeResult {
   httpsAdminReachable: boolean;
   latencyMs: number | null;
   serverHeader: string | null;
+  extraHeaders?: string | null;
   htmlSnippet: string | null;
+  ssdpManufacturer?: string | null;
+  ssdpModelName?: string | null;
+  ssdpModelNumber?: string | null;
 }
 
 export interface NativeHttpResponse {
@@ -63,6 +67,10 @@ export interface NativeDiscoveredHost {
   discoveryMethod: string;
   openPorts: number[];
   reachable: boolean;
+  hostname?: string | null;
+  manufacturer?: string | null;
+  model?: string | null;
+  ssdpDeviceType?: string | null;
 }
 
 export interface NativeTargetProbe {

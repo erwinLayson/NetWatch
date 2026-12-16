@@ -1,7 +1,7 @@
 import {
   DEFAULT_MONITORING_INTERVALS,
   SOCKET_EVENTS,
-  lookupManufacturer,
+  classifyNetworkDevice,
   normalizeMacAddress,
   type DeviceStatus,
   type DeviceType,
@@ -36,6 +36,7 @@ export interface StandaloneDiscoveredDeviceInput {
   ipAddress?: string | null;
   hostname?: string | null;
   manufacturer?: string | null;
+  model?: string | null;
   deviceType?: DeviceType;
   status: DeviceStatus;
   discoveryMethod: DiscoveryMethod;
@@ -102,6 +103,7 @@ function toPublicDevice(row: NetworkDevice): NetworkDevice {
     hostname: row.hostname,
     customName: row.customName,
     manufacturer: row.manufacturer,
+    model: row.model ?? null,
     deviceType: row.deviceType,
     status: row.status,
     isTrusted: row.isTrusted,
@@ -214,10 +216,21 @@ export async function standaloneProcessDiscoveryBatch(
             : existingInBatch.tempIdentifier ?? fallbackTempId;
           existingInBatch.currentIp = item.ipAddress ?? existingInBatch.currentIp;
           existingInBatch.hostname = item.hostname ?? existingInBatch.hostname;
-          existingInBatch.manufacturer =
-            item.manufacturer ?? existingInBatch.manufacturer ?? lookupManufacturer(upgradedMac);
-          if (existingInBatch.deviceType === 'unknown' && item.deviceType) {
-            existingInBatch.deviceType = item.deviceType;
+          const classifiedBatch = classifyNetworkDevice({
+            ipAddress: existingInBatch.currentIp,
+            macAddress: upgradedMac,
+            hostname: existingInBatch.hostname,
+            manufacturer: item.manufacturer ?? existingInBatch.manufacturer,
+            model: item.model ?? existingInBatch.model,
+            deviceType:
+              item.deviceType && item.deviceType !== 'unknown'
+                ? item.deviceType
+                : existingInBatch.deviceType,
+          });
+          existingInBatch.manufacturer = classifiedBatch.manufacturer;
+          existingInBatch.model = classifiedBatch.model;
+          if (existingInBatch.deviceType === 'unknown') {
+            existingInBatch.deviceType = classifiedBatch.deviceType;
           }
           if (item.status === 'online') {
             existingInBatch.status = 'online';
@@ -232,20 +245,31 @@ export async function standaloneProcessDiscoveryBatch(
           (normalizedMac ? previousByMac.get(normalizedMac) : undefined) ??
           (fallbackTempId ? previousByTemp.get(fallbackTempId) : undefined);
 
+        const resolvedHostname = item.hostname ?? prev?.hostname ?? null;
+        const resolvedIp = item.ipAddress ?? null;
+        const classified = classifyNetworkDevice({
+          ipAddress: resolvedIp,
+          macAddress: normalizedMac,
+          hostname: resolvedHostname,
+          manufacturer: item.manufacturer ?? prev?.manufacturer,
+          model: item.model ?? prev?.model,
+          deviceType:
+            item.deviceType && item.deviceType !== 'unknown'
+              ? item.deviceType
+              : prev?.deviceType ?? 'unknown',
+        });
+
         const id = prev?.id ?? state.nextIds.device++;
         const inserted: StandaloneDeviceRow = {
           id,
           macAddress: normalizedMac,
           tempIdentifier: normalizedMac ? null : fallbackTempId,
-          currentIp: item.ipAddress ?? null,
-          hostname: item.hostname ?? prev?.hostname ?? null,
+          currentIp: resolvedIp,
+          hostname: resolvedHostname,
           customName: prev?.customName ?? null,
-          manufacturer:
-            item.manufacturer ?? prev?.manufacturer ?? lookupManufacturer(normalizedMac),
-          deviceType:
-            item.deviceType && item.deviceType !== 'unknown'
-              ? item.deviceType
-              : prev?.deviceType ?? 'unknown',
+          manufacturer: classified.manufacturer,
+          model: classified.model,
+          deviceType: classified.deviceType,
           status: item.status,
           consecutiveFailures: item.status === 'online' ? 0 : 1,
           isTrusted: prev?.isTrusted ?? false,
@@ -321,10 +345,19 @@ export async function standaloneProcessDiscoveryBatch(
         existing.tempIdentifier = upgradedMac ? null : existing.tempIdentifier ?? fallbackTempId;
         existing.currentIp = item.ipAddress ?? existing.currentIp;
         existing.hostname = item.hostname ?? existing.hostname;
-        existing.manufacturer =
-          item.manufacturer ?? existing.manufacturer ?? lookupManufacturer(upgradedMac);
-        if (existing.deviceType === 'unknown' && item.deviceType) {
-          existing.deviceType = item.deviceType;
+        const classifiedExisting = classifyNetworkDevice({
+          ipAddress: existing.currentIp,
+          macAddress: upgradedMac,
+          hostname: existing.hostname,
+          manufacturer: item.manufacturer ?? existing.manufacturer,
+          model: item.model ?? existing.model,
+          deviceType:
+            existing.deviceType !== 'unknown' ? existing.deviceType : item.deviceType,
+        });
+        existing.manufacturer = classifiedExisting.manufacturer;
+        existing.model = classifiedExisting.model;
+        if (existing.deviceType === 'unknown') {
+          existing.deviceType = classifiedExisting.deviceType;
         }
         existing.status = nextStatus;
         existing.consecutiveFailures = nextFailures;
@@ -373,15 +406,25 @@ export async function standaloneProcessDiscoveryBatch(
         updatedCount += 1;
       } else {
         const id = state.nextIds.device++;
-        const inserted = {
+        const resolvedHostname = item.hostname ?? null;
+        const classifiedNew = classifyNetworkDevice({
+          ipAddress: item.ipAddress ?? null,
+          macAddress: normalizedMac,
+          hostname: resolvedHostname,
+          manufacturer: item.manufacturer,
+          model: item.model,
+          deviceType: item.deviceType ?? 'unknown',
+        });
+        const inserted: StandaloneDeviceRow = {
           id,
           macAddress: normalizedMac,
           tempIdentifier: normalizedMac ? null : fallbackTempId,
           currentIp: item.ipAddress ?? null,
-          hostname: item.hostname ?? null,
+          hostname: resolvedHostname,
           customName: null,
-          manufacturer: item.manufacturer ?? lookupManufacturer(normalizedMac),
-          deviceType: item.deviceType ?? ('unknown' as const),
+          manufacturer: classifiedNew.manufacturer,
+          model: classifiedNew.model,
+          deviceType: classifiedNew.deviceType,
           status: item.status,
           consecutiveFailures: item.status === 'online' ? 0 : 1,
           isTrusted: false,
@@ -676,13 +719,32 @@ export async function runStandaloneDiscoveryCycle(options?: {
         const method: DiscoveryMethod =
           host.discoveryMethod === 'arp' ? 'arp' : host.discoveryMethod === 'tcp' ? 'tcp' : 'icmp';
 
+        const hostname =
+          host.hostname ??
+          (isSelf ? 'This Mobile Device' : isGateway ? state.router?.name ?? 'Gateway Router' : null);
+
+        const classified = classifyNetworkDevice({
+          ipAddress: host.ipAddress,
+          macAddress: mac,
+          hostname,
+          manufacturer: host.manufacturer,
+          model: host.model,
+          openPorts: host.openPorts,
+          ssdpManufacturer: host.manufacturer,
+          ssdpModelName: host.model,
+          ssdpDeviceType: host.ssdpDeviceType,
+          isGateway,
+          isMobileSelf: isSelf,
+        });
+
         batch.push({
           macAddress: mac,
           tempIdentifier: mac ? null : `ip:${host.ipAddress}`,
           ipAddress: host.ipAddress,
-          hostname: isSelf ? 'This Mobile Device' : isGateway ? state.router?.name ?? 'Gateway Router' : null,
-          manufacturer: lookupManufacturer(mac),
-          deviceType: isGateway ? 'router' : isSelf ? 'mobile' : 'unknown',
+          hostname,
+          manufacturer: classified.manufacturer,
+          model: classified.model,
+          deviceType: classified.deviceType,
           status: host.reachable ? 'online' : 'unreachable',
           discoveryMethod: method,
           seenAt: now,

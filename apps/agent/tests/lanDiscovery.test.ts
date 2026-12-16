@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseArpOutput } from '../src/discovery/arpScanner.js';
 import { lookupManufacturer } from '../src/discovery/ouiLookup.js';
 import { parseWindowsPingResult } from '../src/discovery/pingProbe.js';
+import { parseSsdpDescriptorXml } from '../src/discovery/ssdpScanner.js';
 import { enumerateSubnetHosts, isIpInSubnet } from '../src/utils/subnetHosts.utils.js';
 
 describe('Agent LAN Discovery Utilities', () => {
@@ -57,5 +58,26 @@ Interface: 172.25.16.1 --- 0x12
   it('looks up known OUI manufacturers and returns null for unknown', () => {
     expect(lookupManufacturer('00:EB:D8:BA:3F:96')).toBe('Mercusys / Mercury');
     expect(lookupManufacturer('02:00:00:00:00:01')).toBeNull();
+  });
+
+  it('extracts manufacturer and model metadata from UPnP/SSDP XML descriptors', () => {
+    const xml = `
+      <root>
+        <device>
+          <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+          <friendlyName>Living Room TV</friendlyName>
+          <manufacturer>LG Electronics</manufacturer>
+          <modelName>OLED55C3</modelName>
+          <modelNumber>C3</modelNumber>
+        </device>
+      </root>
+    `;
+    expect(parseSsdpDescriptorXml(xml)).toEqual({
+      friendlyName: 'Living Room TV',
+      manufacturer: 'LG Electronics',
+      modelName: 'OLED55C3',
+      modelNumber: 'C3',
+      deviceType: 'urn:schemas-upnp-org:device:MediaRenderer:1',
+    });
   });
 });

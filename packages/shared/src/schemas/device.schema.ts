@@ -18,6 +18,7 @@ export const discoveredDeviceInputSchema = z.object({
   ipAddress: z.string().nullable().optional(),
   hostname: z.string().nullable().optional(),
   manufacturer: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
   deviceType: z.enum(DEVICE_TYPES).optional(),
   status: z.enum(DEVICE_STATUSES),
   discoveryMethod: z.enum(DISCOVERY_METHODS),

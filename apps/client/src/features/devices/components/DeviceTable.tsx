@@ -78,7 +78,12 @@ export function DeviceTable({ devices, onSelectDevice, onToggleTrust }: DeviceTa
                   data-label="Manufacturer"
                   className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400"
                 >
-                  {device.manufacturer ?? 'Unknown'}
+                  <div>{device.manufacturer ?? 'Unknown'}</div>
+                  {device.model ? (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {device.model}
+                    </div>
+                  ) : null}
                 </td>
                 <td
                   data-label="Type"

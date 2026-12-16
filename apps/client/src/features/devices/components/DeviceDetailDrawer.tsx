@@ -206,8 +206,16 @@ export function DeviceDetailDrawer({
               <p className="mt-0.5 truncate font-medium">{device.manufacturer ?? 'Unknown'}</p>
             </div>
             <div>
+              <span className="text-slate-500 dark:text-slate-400">Model</span>
+              <p className="mt-0.5 truncate font-medium">{device.model ?? 'Unknown'}</p>
+            </div>
+            <div>
               <span className="text-slate-500 dark:text-slate-400">Device Type</span>
               <p className="mt-0.5 capitalize font-medium">{device.deviceType}</p>
+            </div>
+            <div>
+              <span className="text-slate-500 dark:text-slate-400">Trusted</span>
+              <p className="mt-0.5 font-medium">{device.isTrusted ? 'Yes' : 'No'}</p>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400">First Discovered</span>

@@ -14,6 +14,7 @@ const MOCK_DEVICES: NetworkDevice[] = [
     hostname: 'router.local',
     customName: 'Primary Gateway',
     manufacturer: 'Mercusys / Mercury',
+    model: 'MW301R',
     deviceType: 'router',
     status: 'online',
     isTrusted: true,
@@ -33,6 +34,7 @@ const MOCK_DEVICES: NetworkDevice[] = [
     hostname: 'guest-phone',
     customName: null,
     manufacturer: 'Apple',
+    model: 'iPhone 15',
     deviceType: 'mobile',
     status: 'offline',
     isTrusted: false,
@@ -76,12 +78,19 @@ describe('ConnectedDevicesPage', () => {
 
     expect(await screen.findByText('Primary Gateway')).toBeInTheDocument();
     expect(screen.getByText('guest-phone')).toBeInTheDocument();
+    expect(screen.getByText('MW301R')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
     expect(screen.queryByText('Primary Gateway')).not.toBeInTheDocument();
     expect(screen.getByText('guest-phone')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'All Devices' }));
+    fireEvent.change(screen.getByPlaceholderText(/search name, ip, mac/i), {
+      target: { value: 'iPhone 15' },
+    });
+    expect(screen.getByText('guest-phone')).toBeInTheDocument();
+    expect(screen.queryByText('Primary Gateway')).not.toBeInTheDocument();
+
     fireEvent.change(screen.getByPlaceholderText(/search name, ip, mac/i), {
       target: { value: '192.168.0.1' },
     });

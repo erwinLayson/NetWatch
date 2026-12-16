@@ -38,7 +38,7 @@ export function rankAndFilterWifiNetworks(
     .filter((net) => {
       if (!includeHidden && net.isHiddenSsid) return false;
       if (!needle) return true;
-      const hay = `${net.ssid} ${net.bssid ?? ''} ${net.security} ${net.band} ${net.isHiddenSsid ? 'hidden' : ''}`.toLowerCase();
+      const hay = `${net.ssid} ${net.bssid ?? ''} ${net.vendorName ?? ''} ${net.wpsModelName ?? ''} ${net.security} ${net.band} ${net.isHiddenSsid ? 'hidden' : ''}`.toLowerCase();
       return hay.includes(needle);
     })
     .sort((a, b) => {

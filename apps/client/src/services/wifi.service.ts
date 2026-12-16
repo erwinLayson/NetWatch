@@ -1,17 +1,44 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { ApiResponse } from '@netwatch/shared';
+import { lookupManufacturer, type ApiResponse } from '@netwatch/shared';
 import { api } from '../lib/api';
 import { isTauriRuntime } from '../lib/desktop';
-import type { WifiScanResult } from '../types/wifi.types';
+import type { WifiNetwork, WifiScanResult } from '../types/wifi.types';
+
+function enrichWifiNetwork(network: WifiNetwork): WifiNetwork {
+  const vendorName =
+    network.wpsManufacturer?.trim() ||
+    network.vendorName?.trim() ||
+    lookupManufacturer(network.bssid) ||
+    null;
+  return {
+    ...network,
+    vendorName,
+    wpsManufacturer: network.wpsManufacturer ?? null,
+    wpsModelName: network.wpsModelName ?? null,
+  };
+}
+
+function enrichScanResult(result: WifiScanResult): WifiScanResult {
+  const networks = result.networks.map(enrichWifiNetwork);
+  const connectedNetwork = result.connectedNetwork
+    ? enrichWifiNetwork(result.connectedNetwork)
+    : null;
+  return {
+    ...result,
+    networks,
+    connectedNetwork,
+  };
+}
 
 export async function scanWifiNetworks(refresh = true): Promise<WifiScanResult> {
   if (isTauriRuntime()) {
-    return invoke<WifiScanResult>('scan_wifi_networks', { refresh });
+    const raw = await invoke<WifiScanResult>('scan_wifi_networks', { refresh });
+    return enrichScanResult(raw);
   }
 
   try {
     const res = await api.get<ApiResponse<WifiScanResult>>('/network/wifi-scan');
-    return res.data.data;
+    return enrichScanResult(res.data.data);
   } catch {
     return {
       status: 'unsupported_environment',

@@ -15,7 +15,11 @@ pub struct RouterEndpointProbeResult {
     pub https_admin_reachable: bool,
     pub latency_ms: Option<u64>,
     pub server_header: Option<String>,
+    pub extra_headers: Option<String>,
     pub html_snippet: Option<String>,
+    pub ssdp_manufacturer: Option<String>,
+    pub ssdp_model_name: Option<String>,
+    pub ssdp_model_number: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,6 +38,10 @@ pub struct NativeDiscoveredHost {
     pub discovery_method: String,
     pub open_ports: Vec<u16>,
     pub reachable: bool,
+    pub hostname: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub ssdp_device_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,6 +82,136 @@ fn build_lan_http_client(timeout_ms: u64) -> Result<reqwest::Client, String> {
         .map_err(|e| format!("Failed to construct HTTP client: {e}"))
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SsdpDeviceInfo {
+    pub friendly_name: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model_name: Option<String>,
+    pub model_number: Option<String>,
+    pub device_type: Option<String>,
+}
+
+pub(crate) fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let lower = xml.to_ascii_lowercase();
+    let start_idx = lower.find(&open.to_ascii_lowercase())?;
+    let after_open = xml[start_idx..].find('>')?;
+    let content_start = start_idx + after_open + 1;
+    let end_rel = lower[content_start..].find(&close.to_ascii_lowercase())?;
+    let raw = xml[content_start..content_start + end_rel].trim();
+    if raw.is_empty() {
+        None
+    } else {
+        Some(raw.chars().take(120).collect())
+    }
+}
+
+pub(crate) fn parse_ssdp_xml_fields(xml: &str) -> SsdpDeviceInfo {
+    SsdpDeviceInfo {
+        friendly_name: extract_xml_tag(xml, "friendlyName"),
+        manufacturer: extract_xml_tag(xml, "manufacturer"),
+        model_name: extract_xml_tag(xml, "modelName"),
+        model_number: extract_xml_tag(xml, "modelNumber"),
+        device_type: extract_xml_tag(xml, "deviceType"),
+    }
+}
+
+pub(crate) fn validate_lan_location_url(raw_url: &str) -> Option<(String, reqwest::Url)> {
+    let parsed = reqwest::Url::parse(raw_url.trim()).ok()?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let ip: IpAddr = host.parse().ok()?;
+    if !is_allowed_lan_target(ip) {
+        return None;
+    }
+    Some((ip.to_string(), parsed))
+}
+
+fn collect_ssdp_locations_sync(wait_ms: u64) -> HashMap<String, String> {
+    use std::net::UdpSocket;
+
+    let mut locations: HashMap<String, String> = HashMap::new();
+    let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else {
+        return locations;
+    };
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(160)));
+
+    let msearch = concat!(
+        "M-SEARCH * HTTP/1.1\r\n",
+        "HOST: 239.255.255.250:1900\r\n",
+        "MAN: \"ssdp:discover\"\r\n",
+        "MX: 1\r\n",
+        "ST: ssdp:all\r\n\r\n"
+    );
+    let _ = socket.send_to(msearch.as_bytes(), "239.255.255.250:1900");
+
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    let mut buf = [0u8; 2048];
+    while Instant::now() < deadline && locations.len() < 48 {
+        match socket.recv_from(&mut buf) {
+            Ok((len, src)) => {
+                let text = String::from_utf8_lossy(&buf[..len]);
+                let src_ip = src.ip().to_string();
+                for line in text.lines() {
+                    if let Some((key, val)) = line.split_once(':') {
+                        if key.trim().eq_ignore_ascii_case("location") {
+                            let loc = val.trim();
+                            if !loc.is_empty() {
+                                locations.entry(src_ip.clone()).or_insert_with(|| loc.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    locations
+}
+
+async fn discover_ssdp_devices(filter_ips: Option<&[String]>) -> HashMap<String, SsdpDeviceInfo> {
+    let locations = tokio::task::spawn_blocking(|| collect_ssdp_locations_sync(550))
+        .await
+        .unwrap_or_default();
+
+    let mut out = HashMap::new();
+    if locations.is_empty() {
+        return out;
+    }
+
+    let Ok(client) = build_lan_http_client(850) else {
+        return out;
+    };
+
+    for (src_ip, loc_url) in locations {
+        if let Some(allowed) = filter_ips {
+            if !allowed.iter().any(|ip| ip == &src_ip) {
+                continue;
+            }
+        }
+        let Some((validated_ip, parsed_url)) = validate_lan_location_url(&loc_url) else {
+            continue;
+        };
+        if let Ok(res) = client.get(parsed_url).send().await {
+            if let Ok(xml) = res.text().await {
+                let info = parse_ssdp_xml_fields(&xml);
+                if info.manufacturer.is_some()
+                    || info.model_name.is_some()
+                    || info.model_number.is_some()
+                    || info.friendly_name.is_some()
+                {
+                    out.insert(validated_ip, info);
+                }
+            }
+        }
+    }
+
+    out
+}
+
 #[tauri::command]
 pub async fn probe_router_endpoint(
     ip_address: String,
@@ -88,54 +226,95 @@ pub async fn probe_router_endpoint(
     let http_p = http_port.unwrap_or(80);
     let https_p = https_port.unwrap_or(443);
     let ip = IpAddr::V4(parsed_ip);
+    let ip_str = parsed_ip.to_string();
 
     let http_handle = tokio::spawn(check_tcp_port(ip, http_p, 2000));
     let https_handle = tokio::spawn(check_tcp_port(ip, https_p, 2000));
+    let ssdp_handle = tokio::spawn({
+        let target = vec![ip_str.clone()];
+        async move { discover_ssdp_devices(Some(&target)).await }
+    });
     let (http_open, http_lat) = http_handle.await.unwrap_or((false, None));
     let (https_open, https_lat) = https_handle.await.unwrap_or((false, None));
 
     let mut server_header: Option<String> = None;
+    let mut extra_headers: Option<String> = None;
     let mut html_snippet: Option<String> = None;
 
     if http_open || https_open {
         if let Ok(client) = build_lan_http_client(2200) {
-            let url = if http_open {
-                if http_p == 80 {
+            let mut candidate_urls = Vec::new();
+            if http_open {
+                candidate_urls.push(if http_p == 80 {
                     format!("http://{parsed_ip}/")
                 } else {
                     format!("http://{parsed_ip}:{http_p}/")
-                }
-            } else if https_p == 443 {
-                format!("https://{parsed_ip}/")
-            } else {
-                format!("https://{parsed_ip}:{https_p}/")
-            };
+                });
+            }
+            if https_open {
+                candidate_urls.push(if https_p == 443 {
+                    format!("https://{parsed_ip}/")
+                } else {
+                    format!("https://{parsed_ip}:{https_p}/")
+                });
+            }
 
-            if let Ok(res) = client.get(&url).send().await {
-                server_header = res
-                    .headers()
-                    .get("server")
-                    .and_then(|v| v.to_str().ok())
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
+            for url in candidate_urls {
+                if let Ok(res) = client.get(&url).send().await {
+                    if server_header.is_none() {
+                        server_header = res
+                            .headers()
+                            .get("server")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                    }
 
-                if let Ok(body) = res.text().await {
-                    let trimmed: String = body.chars().take(8192).collect();
-                    if !trimmed.is_empty() {
-                        html_snippet = Some(trimmed);
+                    let auth_hdr = res
+                        .headers()
+                        .get("www-authenticate")
+                        .and_then(|v| v.to_str().ok())
+                        .map(|s| s.trim().to_string());
+                    let powered_hdr = res
+                        .headers()
+                        .get("x-powered-by")
+                        .and_then(|v| v.to_str().ok())
+                        .map(|s| s.trim().to_string());
+                    let combined_extra: Vec<String> = [auth_hdr, powered_hdr].into_iter().flatten().collect();
+                    if !combined_extra.is_empty() && extra_headers.is_none() {
+                        extra_headers = Some(combined_extra.join(" | "));
+                    }
+
+                    if html_snippet.is_none() {
+                        if let Ok(body) = res.text().await {
+                            let trimmed: String = body.chars().take(16384).collect();
+                            if !trimmed.is_empty() {
+                                html_snippet = Some(trimmed);
+                            }
+                        }
+                    }
+                    if server_header.is_some() || html_snippet.is_some() {
+                        break;
                     }
                 }
             }
         }
     }
 
+    let ssdp_map = ssdp_handle.await.unwrap_or_default();
+    let ssdp = ssdp_map.get(&ip_str).cloned().unwrap_or_default();
+
     Ok(RouterEndpointProbeResult {
-        ip_address: parsed_ip.to_string(),
+        ip_address: ip_str,
         http_admin_reachable: http_open,
         https_admin_reachable: https_open,
         latency_ms: http_lat.or(https_lat),
         server_header,
+        extra_headers,
         html_snippet,
+        ssdp_manufacturer: ssdp.manufacturer,
+        ssdp_model_name: ssdp.model_name,
+        ssdp_model_number: ssdp.model_number,
     })
 }
 
@@ -255,7 +434,8 @@ pub async fn scan_lan_subnet(
         return Ok(Vec::new());
     }
 
-    let probe_ports: [u16; 7] = [80, 443, 62078, 8008, 445, 22, 8080];
+    let ssdp_handle = tokio::spawn(discover_ssdp_devices(None));
+    let probe_ports: [u16; 13] = [80, 443, 62078, 8008, 8009, 8060, 9100, 631, 445, 3389, 22, 8080, 5555];
     let semaphore = Arc::new(Semaphore::new(48));
     let mut handles = Vec::with_capacity(hosts.len());
 
@@ -274,6 +454,10 @@ pub async fn scan_lan_subnet(
                     discovery_method: "self".to_string(),
                     open_ports: Vec::new(),
                     reachable: true,
+                    hostname: None,
+                    manufacturer: None,
+                    model: None,
+                    ssdp_device_type: None,
                 });
             }
 
@@ -284,13 +468,12 @@ pub async fn scan_lan_subnet(
             for port in probe_ports {
                 let addr = SocketAddr::new(IpAddr::V4(host), port);
                 let started = Instant::now();
-                match timeout(Duration::from_millis(if gw_match { 450 } else { 240 }), TcpStream::connect(addr)).await {
+                match timeout(Duration::from_millis(if gw_match { 380 } else { 200 }), TcpStream::connect(addr)).await {
                     Ok(Ok(_)) => {
                         let ms = started.elapsed().as_millis().max(1) as u64;
                         best_latency = Some(best_latency.map_or(ms, |b| b.min(ms)));
                         open_ports.push(port);
-                        // Once we find an open port (plus check 80/443 if needed), stop early for non-gateway
-                        if open_ports.len() >= 2 {
+                        if open_ports.len() >= 4 {
                             break;
                         }
                     }
@@ -298,8 +481,9 @@ pub async fn scan_lan_subnet(
                         let ms = started.elapsed().as_millis().max(1) as u64;
                         best_latency = Some(best_latency.map_or(ms, |b| b.min(ms)));
                         responded_rst = true;
-                        // A TCP RST immediately confirms host is alive on the LAN
-                        break;
+                        if open_ports.is_empty() && port >= 62078 {
+                            break;
+                        }
                     }
                     _ => {}
                 }
@@ -313,6 +497,10 @@ pub async fn scan_lan_subnet(
                     discovery_method: "tcp".to_string(),
                     open_ports,
                     reachable: true,
+                    hostname: None,
+                    manufacturer: None,
+                    model: None,
+                    ssdp_device_type: None,
                 })
             } else {
                 None
@@ -320,12 +508,19 @@ pub async fn scan_lan_subnet(
         }));
     }
 
+    let ssdp_map = ssdp_handle.await.unwrap_or_default();
     let arp_table = read_proc_arp_table();
     let mut results = Vec::new();
     for handle in handles {
         if let Ok(Some(mut item)) = handle.await {
             if let Some(mac) = arp_table.get(&item.ip_address) {
                 item.mac_address = Some(mac.clone());
+            }
+            if let Some(ssdp) = ssdp_map.get(&item.ip_address) {
+                item.hostname = ssdp.friendly_name.clone();
+                item.manufacturer = ssdp.manufacturer.clone();
+                item.model = ssdp.model_name.clone().or_else(|| ssdp.model_number.clone());
+                item.ssdp_device_type = ssdp.device_type.clone();
             }
             results.push(item);
         }
@@ -334,6 +529,7 @@ pub async fn scan_lan_subnet(
     // Include any additional ARP neighbors discovered even if TCP ports dropped packets
     for (ip, mac) in arp_table {
         if !results.iter().any(|r| r.ip_address == ip) {
+            let ssdp = ssdp_map.get(&ip);
             results.push(NativeDiscoveredHost {
                 ip_address: ip,
                 mac_address: Some(mac),
@@ -341,6 +537,28 @@ pub async fn scan_lan_subnet(
                 discovery_method: "arp".to_string(),
                 open_ports: Vec::new(),
                 reachable: false,
+                hostname: ssdp.and_then(|s| s.friendly_name.clone()),
+                manufacturer: ssdp.and_then(|s| s.manufacturer.clone()),
+                model: ssdp.and_then(|s| s.model_name.clone().or_else(|| s.model_number.clone())),
+                ssdp_device_type: ssdp.and_then(|s| s.device_type.clone()),
+            });
+        }
+    }
+
+    // Include any UPnP/SSDP respondents that answered multicast even if not in TCP/ARP results
+    for (ip, ssdp) in ssdp_map {
+        if !results.iter().any(|r| r.ip_address == ip) {
+            results.push(NativeDiscoveredHost {
+                ip_address: ip,
+                mac_address: None,
+                latency_ms: None,
+                discovery_method: "tcp".to_string(),
+                open_ports: Vec::new(),
+                reachable: true,
+                hostname: ssdp.friendly_name,
+                manufacturer: ssdp.manufacturer,
+                model: ssdp.model_name.or(ssdp.model_number),
+                ssdp_device_type: ssdp.device_type,
             });
         }
     }
@@ -452,5 +670,24 @@ mod tests {
         assert!(is_allowed_lan_target(IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1))));
         assert!(is_allowed_lan_target(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
         assert!(!is_allowed_lan_target(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))));
+    }
+
+    #[test]
+    fn parses_ssdp_device_xml_and_validates_lan_location() {
+        let sample = r#"<?xml version="1.0"?>
+        <root><device>
+          <deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
+          <friendlyName>Archer C6</friendlyName>
+          <manufacturer>TP-Link</manufacturer>
+          <modelName>Archer C6 v3.2</modelName>
+          <modelNumber>AC1200</modelNumber>
+        </device></root>"#;
+        let parsed = parse_ssdp_xml_fields(sample);
+        assert_eq!(parsed.friendly_name.as_deref(), Some("Archer C6"));
+        assert_eq!(parsed.manufacturer.as_deref(), Some("TP-Link"));
+        assert_eq!(parsed.model_name.as_deref(), Some("Archer C6 v3.2"));
+        assert_eq!(parsed.model_number.as_deref(), Some("AC1200"));
+        assert!(validate_lan_location_url("http://192.168.0.1:1900/igd.xml").is_some());
+        assert!(validate_lan_location_url("http://8.8.8.8/igd.xml").is_none());
     }
 }

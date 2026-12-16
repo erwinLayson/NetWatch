@@ -37,8 +37,14 @@ export async function inspectRouterHttpEndpoint(
         signal: AbortSignal.timeout(2000),
       });
       const serverHeader = res.headers.get('server');
+      const extraHeaders = [
+        res.headers.get('www-authenticate'),
+        res.headers.get('x-powered-by'),
+      ]
+        .filter(Boolean)
+        .join(' | ');
       const text = await res.text();
-      const parsed = parseRouterBannerHint(serverHeader, text.slice(0, 8192));
+      const parsed = parseRouterBannerHint(serverHeader, text.slice(0, 16384), extraHeaders || null);
       detectedBanner = parsed.detectedBanner;
       detectedModelHint = parsed.detectedModelHint;
     } catch {

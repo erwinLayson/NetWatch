@@ -97,6 +97,8 @@ export function ConnectedDevicesPage() {
         dev.currentIp,
         dev.macAddress,
         dev.manufacturer,
+        dev.model,
+        dev.deviceType,
       ];
       return fields.some((f) => f?.toLowerCase().includes(query));
     });

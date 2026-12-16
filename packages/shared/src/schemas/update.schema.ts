@@ -1,11 +1,16 @@
-import { z } from 'zod';
-import { ANDROID_APPLICATION_ID, ANDROID_UPDATE_PLATFORM } from '../constants/update.constants.js';
+import { z } from "zod";
+import {
+  ANDROID_APPLICATION_ID,
+  ANDROID_UPDATE_PLATFORM,
+} from "../constants/update.constants.js";
 
 export interface ReleaseSchemaOptions {
   allowInsecureUrls?: boolean;
 }
 
-export function createAndroidAppReleaseSchema(options: ReleaseSchemaOptions = {}) {
+function createAndroidAppReleaseFieldsSchema(
+  options: ReleaseSchemaOptions = {},
+) {
   const allowInsecure = options.allowInsecureUrls === true;
   const urlPattern = allowInsecure ? /^https?:\/\//i : /^https:\/\//i;
 
@@ -31,33 +36,69 @@ export function createAndroidAppReleaseSchema(options: ReleaseSchemaOptions = {}
         .max(2048)
         .refine((value) => urlPattern.test(value), {
           message: allowInsecure
-            ? 'APK URL must use http or https'
-            : 'APK URL must use HTTPS',
+            ? "APK URL must use http or https"
+            : "APK URL must use HTTPS",
         }),
       apkSha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
-      signature: z
-        .string()
-        .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
-        .min(64),
       publishedAt: z.string().datetime(),
     })
-    .strict()
-    .superRefine((release, ctx) => {
-      if (release.minSupportedVersionCode > release.versionCode) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['minSupportedVersionCode'],
-          message: 'minSupportedVersionCode cannot exceed versionCode',
-        });
-      }
-    });
+    .strict();
+}
+
+const signatureSchema = z
+  .string()
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
+  .min(64);
+
+function addVersionCodeValidation<
+  T extends {
+    minSupportedVersionCode: number;
+    versionCode: number;
+  },
+>(schema: z.ZodType<T>) {
+  return schema.superRefine((release, ctx) => {
+    if (release.minSupportedVersionCode > release.versionCode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["minSupportedVersionCode"],
+        message: "minSupportedVersionCode cannot exceed versionCode",
+      });
+    }
+  });
+}
+
+export function createAndroidAppReleaseSchema(
+  options: ReleaseSchemaOptions = {},
+) {
+  const fields = createAndroidAppReleaseFieldsSchema(options);
+
+  return addVersionCodeValidation(
+    fields
+      .extend({
+        signature: signatureSchema,
+      })
+      .strict(),
+  );
+}
+
+export function createUnsignedAndroidAppReleaseSchema(
+  options: ReleaseSchemaOptions = {},
+) {
+  return addVersionCodeValidation(createAndroidAppReleaseFieldsSchema(options));
 }
 
 export const androidAppReleaseSchema = createAndroidAppReleaseSchema();
 
 export function parseAndroidAppRelease(
   input: unknown,
-  options: ReleaseSchemaOptions = {}
+  options: ReleaseSchemaOptions = {},
 ) {
   return createAndroidAppReleaseSchema(options).safeParse(input);
+}
+
+export function parseUnsignedAndroidAppRelease(
+  input: unknown,
+  options: ReleaseSchemaOptions = {},
+) {
+  return createUnsignedAndroidAppReleaseSchema(options).safeParse(input);
 }

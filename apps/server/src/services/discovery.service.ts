@@ -1,6 +1,7 @@
 import {
   DEFAULT_MONITORING_INTERVALS,
   SOCKET_EVENTS,
+  classifyNetworkDevice,
   normalizeMacAddress,
   type DeviceStatus,
   type DeviceType,
@@ -26,6 +27,7 @@ export interface DiscoveryBatchInput {
     ipAddress?: string | null;
     hostname?: string | null;
     manufacturer?: string | null;
+    model?: string | null;
     deviceType?: string;
     status: 'online' | 'unreachable' | 'offline' | 'unknown';
     discoveryMethod: string;
@@ -42,6 +44,7 @@ function toPublicDevice(row: SessionDeviceRow): NetworkDevice {
     hostname: row.hostname,
     customName: row.customName,
     manufacturer: row.manufacturer,
+    model: row.model,
     deviceType: row.deviceType,
     status: row.status,
     isTrusted: row.isTrusted,
@@ -101,9 +104,19 @@ export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
           : existingInBatch.tempIdentifier ?? fallbackTempId;
         existingInBatch.currentIp = item.ipAddress ?? existingInBatch.currentIp;
         existingInBatch.hostname = item.hostname ?? existingInBatch.hostname;
-        existingInBatch.manufacturer = item.manufacturer ?? existingInBatch.manufacturer;
-        if (existingInBatch.deviceType === 'unknown' && item.deviceType) {
-          existingInBatch.deviceType = item.deviceType as DeviceType;
+        const enrichedBatch = classifyNetworkDevice({
+          ipAddress: existingInBatch.currentIp,
+          macAddress: upgradedMac,
+          hostname: existingInBatch.hostname,
+          manufacturer: item.manufacturer ?? existingInBatch.manufacturer,
+          model: item.model ?? existingInBatch.model,
+          deviceType: (item.deviceType as DeviceType) ?? existingInBatch.deviceType,
+          isGateway: Boolean(payload.gatewayIp && existingInBatch.currentIp === payload.gatewayIp),
+        });
+        existingInBatch.manufacturer = enrichedBatch.manufacturer;
+        existingInBatch.model = enrichedBatch.model;
+        if (existingInBatch.deviceType === 'unknown') {
+          existingInBatch.deviceType = enrichedBatch.deviceType;
         }
         if (item.status === 'online') {
           existingInBatch.status = 'online';
@@ -118,18 +131,32 @@ export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
         (normalizedMac ? previousByMac.get(normalizedMac) : undefined) ??
         (fallbackTempId ? previousByTemp.get(fallbackTempId) : undefined);
 
+      const resolvedHostname = item.hostname ?? prev?.hostname ?? null;
+      const resolvedIp = item.ipAddress ?? null;
+      const classified = classifyNetworkDevice({
+        ipAddress: resolvedIp,
+        macAddress: normalizedMac,
+        hostname: resolvedHostname,
+        manufacturer: item.manufacturer ?? prev?.manufacturer,
+        model: item.model ?? prev?.model,
+        deviceType:
+          ((item.deviceType && item.deviceType !== 'unknown'
+            ? item.deviceType
+            : prev?.deviceType ?? 'unknown') as DeviceType),
+        isGateway: Boolean(payload.gatewayIp && resolvedIp === payload.gatewayIp),
+      });
+
       const id = prev?.id ?? serverSession.nextIds.device++;
       const row: SessionDeviceRow = {
         id,
         macAddress: normalizedMac,
         tempIdentifier: normalizedMac ? null : fallbackTempId,
-        currentIp: item.ipAddress ?? null,
-        hostname: item.hostname ?? prev?.hostname ?? null,
+        currentIp: resolvedIp,
+        hostname: resolvedHostname,
         customName: prev?.customName ?? null,
-        manufacturer: item.manufacturer ?? prev?.manufacturer ?? null,
-        deviceType: ((item.deviceType && item.deviceType !== 'unknown'
-          ? item.deviceType
-          : prev?.deviceType ?? 'unknown') as DeviceType),
+        manufacturer: classified.manufacturer,
+        model: classified.model,
+        deviceType: classified.deviceType,
         status: item.status as DeviceStatus,
         consecutiveFailures: item.status === 'online' ? 0 : 1,
         isTrusted: prev?.isTrusted ?? false,
@@ -212,9 +239,19 @@ export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
         existing.tempIdentifier = upgradedMac ? null : existing.tempIdentifier ?? fallbackTempId;
         existing.currentIp = item.ipAddress ?? existing.currentIp;
         existing.hostname = item.hostname ?? existing.hostname;
-        existing.manufacturer = item.manufacturer ?? existing.manufacturer;
-        if (existing.deviceType === 'unknown' && item.deviceType) {
-          existing.deviceType = item.deviceType as DeviceType;
+        const enriched = classifyNetworkDevice({
+          ipAddress: existing.currentIp,
+          macAddress: upgradedMac,
+          hostname: existing.hostname,
+          manufacturer: item.manufacturer ?? existing.manufacturer,
+          model: item.model ?? existing.model,
+          deviceType: existing.deviceType !== 'unknown' ? existing.deviceType : (item.deviceType as DeviceType),
+          isGateway: Boolean(payload.gatewayIp && existing.currentIp === payload.gatewayIp),
+        });
+        existing.manufacturer = enriched.manufacturer;
+        existing.model = enriched.model;
+        if (existing.deviceType === 'unknown') {
+          existing.deviceType = enriched.deviceType;
         }
         existing.status = nextStatus;
         existing.consecutiveFailures = nextFailures;
@@ -262,15 +299,27 @@ export async function processDiscoveryBatch(payload: DiscoveryBatchInput) {
         updatedCount += 1;
       } else {
         const id = serverSession.nextIds.device++;
+        const resolvedIp = item.ipAddress ?? null;
+        const resolvedHostname = item.hostname ?? null;
+        const classified = classifyNetworkDevice({
+          ipAddress: resolvedIp,
+          macAddress: normalizedMac,
+          hostname: resolvedHostname,
+          manufacturer: item.manufacturer,
+          model: item.model,
+          deviceType: (item.deviceType ?? 'unknown') as DeviceType,
+          isGateway: Boolean(payload.gatewayIp && resolvedIp === payload.gatewayIp),
+        });
         const inserted: SessionDeviceRow = {
           id,
           macAddress: normalizedMac,
           tempIdentifier: normalizedMac ? null : fallbackTempId,
-          currentIp: item.ipAddress ?? null,
-          hostname: item.hostname ?? null,
+          currentIp: resolvedIp,
+          hostname: resolvedHostname,
           customName: null,
-          manufacturer: item.manufacturer ?? null,
-          deviceType: (item.deviceType ?? 'unknown') as DeviceType,
+          manufacturer: classified.manufacturer,
+          model: classified.model,
+          deviceType: classified.deviceType,
           status: item.status as DeviceStatus,
           consecutiveFailures: item.status === 'online' ? 0 : 1,
           isTrusted: false,

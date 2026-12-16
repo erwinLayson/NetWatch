@@ -19,6 +19,7 @@ describe('Desktop Bridge & Session Cleanup Utilities', () => {
         hostname: 'router.local',
         customName: 'Primary, "Main" Router',
         manufacturer: 'MERCUSYS',
+        model: 'MW301R',
         deviceType: 'router',
         status: 'online',
         isTrusted: true,
@@ -36,8 +37,10 @@ describe('Desktop Bridge & Session Cleanup Utilities', () => {
     const lines = csv.split('\r\n');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('MAC Address');
+    expect(lines[0]).toContain('Model');
     expect(lines[1]).toContain('"Primary, ""Main"" Router"');
     expect(lines[1]).toContain('00:EB:D8:BA:3F:96');
+    expect(lines[1]).toContain('MW301R');
   });
 
   it('purges legacy scan cache keys without touching persistent theme or mode preferences', async () => {
