@@ -35,6 +35,13 @@ Copy `.env.example` to `.env` in the repository root:
 | `NETWATCH_AVAILABILITY_INTERVAL_SEC` | Gateway & external probe interval (seconds) | `30` |
 | `NETWATCH_HEARTBEAT_INTERVAL_SEC` | Agent heartbeat interval (seconds) | `15` |
 | `NETWATCH_EXTERNAL_TARGETS` | Comma-separated external connectivity targets | `1.1.1.1,8.8.8.8` |
+| `UPDATE_RELEASES_DIR` | Root of the Android OTA release tree | `./releases` |
+| `UPDATE_DOWNLOAD_BASE_URL` | Public HTTPS base URL for published APK URLs | Unset |
+| `UPDATE_ALLOW_INSECURE_URLS` | Development-only http APK allowance | `false` |
+| `VITE_UPDATE_API_BASE_URL` | Optional dedicated Android update server root | Remote server URL |
+| `VITE_ALLOW_INSECURE_UPDATES` | Development-only http client allowance | `false` |
+
+See [Android In-App Updates](android-updates.md) for key provisioning, release publishing, and signed APK build instructions.
 
 ## Standalone Mobile App (Tauri v2 Android & iOS)
 

@@ -24,6 +24,10 @@ apps/client/src-tauri/plugins/**/android/build/
 *.sqlite-shm
 database/backups/
 
+# OTA release artifacts (metadata is tracked, APK binaries are published out-of-band)
+releases/android/*/*.apk
+releases/android/*/*.apk.sha256
+
 # Logs
 logs/
 *.log

@@ -37,6 +37,7 @@ pub fn run() {
             commands::files::export_text_file,
             commands::files::import_json_file,
             commands::files::copy_database_backup,
+            commands::system::get_app_version_info,
             commands::services::get_desktop_runtime_info,
             commands::services::check_backend_health,
             commands::services::start_local_services,

@@ -11,6 +11,12 @@ Default permissions for NetWatch native mobile WiFi, network interface, traffic,
 - `allow-request-wifi-permissions`
 - `allow-open-wifi-settings`
 - `allow-share-or-save-export`
+- `allow-get-installed-app-version`
+- `allow-download-android-update`
+- `allow-cancel-android-update-download`
+- `allow-install-android-update`
+- `allow-get-update-install-status`
+- `allow-open-unknown-sources-settings`
 
 ## Permission Table
 
@@ -20,6 +26,32 @@ Default permissions for NetWatch native mobile WiFi, network interface, traffic,
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`netwatch-mobile:allow-cancel-android-update-download`
+
+</td>
+<td>
+
+Enables the cancel_android_update_download command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-cancel-android-update-download`
+
+</td>
+<td>
+
+Denies the cancel_android_update_download command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -76,6 +108,32 @@ Denies the detect_local_network_interfaces command without any pre-configured sc
 <tr>
 <td>
 
+`netwatch-mobile:allow-download-android-update`
+
+</td>
+<td>
+
+Enables the download_android_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-download-android-update`
+
+</td>
+<td>
+
+Denies the download_android_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `netwatch-mobile:allow-get-device-traffic-counters`
 
 </td>
@@ -95,6 +153,110 @@ Enables the get_device_traffic_counters command without any pre-configured scope
 <td>
 
 Denies the get_device_traffic_counters command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:allow-get-installed-app-version`
+
+</td>
+<td>
+
+Enables the get_installed_app_version command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-get-installed-app-version`
+
+</td>
+<td>
+
+Denies the get_installed_app_version command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:allow-get-update-install-status`
+
+</td>
+<td>
+
+Enables the get_update_install_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-get-update-install-status`
+
+</td>
+<td>
+
+Denies the get_update_install_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:allow-install-android-update`
+
+</td>
+<td>
+
+Enables the install_android_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-install-android-update`
+
+</td>
+<td>
+
+Denies the install_android_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:allow-open-unknown-sources-settings`
+
+</td>
+<td>
+
+Enables the open_unknown_sources_settings command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`netwatch-mobile:deny-open-unknown-sources-settings`
+
+</td>
+<td>
+
+Denies the open_unknown_sources_settings command without any pre-configured scope.
 
 </td>
 </tr>

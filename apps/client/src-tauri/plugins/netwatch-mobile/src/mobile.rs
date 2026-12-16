@@ -5,8 +5,9 @@ use tauri::{
 };
 
 use crate::models::{
-    LocalNetworkInterface, MobileExportRequest, MobileExportResult, MobileTrafficCounters,
-    WifiPermissionStatus, WifiScanResult,
+    InstalledAppVersion, LocalNetworkInterface, MobileExportRequest, MobileExportResult,
+    MobileTrafficCounters, UpdateBooleanResult, UpdateDownloadArgs, UpdateDownloadResult,
+    UpdateInstallArgs, UpdateInstallState, WifiPermissionStatus, WifiScanResult,
 };
 
 #[cfg(target_os = "android")]
@@ -114,6 +115,45 @@ impl<R: Runtime> NetwatchMobile<R> {
     pub fn share_or_save_export(&self, req: MobileExportRequest) -> Result<MobileExportResult> {
         self.0
             .run_mobile_plugin("shareOrSaveExport", req)
+            .map_err(Into::into)
+    }
+
+    pub fn get_installed_app_version(&self) -> Result<Option<InstalledAppVersion>> {
+        self.0
+            .run_mobile_plugin("getInstalledAppVersion", ())
+            .map(Some)
+            .map_err(Into::into)
+    }
+
+    pub fn download_android_update(&self, args: UpdateDownloadArgs) -> Result<UpdateDownloadResult> {
+        self.0
+            .run_mobile_plugin("downloadAndroidUpdate", args)
+            .map_err(Into::into)
+    }
+
+    pub fn cancel_android_update_download(&self) -> Result<bool> {
+        self.0
+            .run_mobile_plugin::<UpdateBooleanResult>("cancelAndroidUpdateDownload", ())
+            .map(|r| r.cancelled.unwrap_or(false))
+            .map_err(Into::into)
+    }
+
+    pub fn install_android_update(&self, args: UpdateInstallArgs) -> Result<UpdateInstallState> {
+        self.0
+            .run_mobile_plugin("installAndroidUpdate", args)
+            .map_err(Into::into)
+    }
+
+    pub fn get_update_install_status(&self) -> Result<UpdateInstallState> {
+        self.0
+            .run_mobile_plugin("getUpdateInstallStatus", ())
+            .map_err(Into::into)
+    }
+
+    pub fn open_unknown_sources_settings(&self) -> Result<bool> {
+        self.0
+            .run_mobile_plugin::<UpdateBooleanResult>("openUnknownSourcesSettings", ())
+            .map(|r| r.opened.unwrap_or(false))
             .map_err(Into::into)
     }
 }

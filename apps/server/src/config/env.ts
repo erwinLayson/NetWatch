@@ -21,6 +21,12 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().email().default('admin@netwatch.local'),
   ADMIN_PASSWORD: z.string().min(6).default('ChangeMe123!'),
   ADMIN_NAME: z.string().default('Network Administrator'),
+  UPDATE_RELEASES_DIR: z.string().default(path.join(repoRoot, 'releases')),
+  UPDATE_DOWNLOAD_BASE_URL: z.string().optional(),
+  UPDATE_ALLOW_INSECURE_URLS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -36,5 +42,8 @@ const resolvedDbPath = path.isAbsolute(parsed.data.DATABASE_PATH)
 export const env = {
   ...parsed.data,
   DATABASE_PATH: resolvedDbPath,
+  UPDATE_RELEASES_DIR: path.isAbsolute(parsed.data.UPDATE_RELEASES_DIR)
+    ? parsed.data.UPDATE_RELEASES_DIR
+    : path.resolve(repoRoot, parsed.data.UPDATE_RELEASES_DIR),
   REPO_ROOT: repoRoot,
 };

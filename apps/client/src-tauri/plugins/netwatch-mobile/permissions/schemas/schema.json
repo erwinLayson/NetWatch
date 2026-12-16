@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the cancel_android_update_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-android-update-download",
+          "markdownDescription": "Enables the cancel_android_update_download command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_android_update_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-android-update-download",
+          "markdownDescription": "Denies the cancel_android_update_download command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_wifi_permissions command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-wifi-permissions",
@@ -319,6 +331,18 @@
           "markdownDescription": "Denies the detect_local_network_interfaces command without any pre-configured scope."
         },
         {
+          "description": "Enables the download_android_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-download-android-update",
+          "markdownDescription": "Enables the download_android_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the download_android_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-download-android-update",
+          "markdownDescription": "Denies the download_android_update command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_device_traffic_counters command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-device-traffic-counters",
@@ -329,6 +353,54 @@
           "type": "string",
           "const": "deny-get-device-traffic-counters",
           "markdownDescription": "Denies the get_device_traffic_counters command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_installed_app_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-installed-app-version",
+          "markdownDescription": "Enables the get_installed_app_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_installed_app_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-installed-app-version",
+          "markdownDescription": "Denies the get_installed_app_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_update_install_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-update-install-status",
+          "markdownDescription": "Enables the get_update_install_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_update_install_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-update-install-status",
+          "markdownDescription": "Denies the get_update_install_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the install_android_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-install-android-update",
+          "markdownDescription": "Enables the install_android_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the install_android_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-install-android-update",
+          "markdownDescription": "Denies the install_android_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_unknown_sources_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-unknown-sources-settings",
+          "markdownDescription": "Enables the open_unknown_sources_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_unknown_sources_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-unknown-sources-settings",
+          "markdownDescription": "Denies the open_unknown_sources_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the open_wifi_settings command without any pre-configured scope.",
@@ -379,10 +451,10 @@
           "markdownDescription": "Denies the share_or_save_export command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for NetWatch native mobile WiFi, network interface, traffic, and export helpers.\n#### This default permission set includes:\n\n- `allow-scan-wifi-networks`\n- `allow-detect-local-network-interfaces`\n- `allow-get-device-traffic-counters`\n- `allow-check-wifi-permissions`\n- `allow-request-wifi-permissions`\n- `allow-open-wifi-settings`\n- `allow-share-or-save-export`",
+          "description": "Default permissions for NetWatch native mobile WiFi, network interface, traffic, and export helpers.\n#### This default permission set includes:\n\n- `allow-scan-wifi-networks`\n- `allow-detect-local-network-interfaces`\n- `allow-get-device-traffic-counters`\n- `allow-check-wifi-permissions`\n- `allow-request-wifi-permissions`\n- `allow-open-wifi-settings`\n- `allow-share-or-save-export`\n- `allow-get-installed-app-version`\n- `allow-download-android-update`\n- `allow-cancel-android-update-download`\n- `allow-install-android-update`\n- `allow-get-update-install-status`\n- `allow-open-unknown-sources-settings`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for NetWatch native mobile WiFi, network interface, traffic, and export helpers.\n#### This default permission set includes:\n\n- `allow-scan-wifi-networks`\n- `allow-detect-local-network-interfaces`\n- `allow-get-device-traffic-counters`\n- `allow-check-wifi-permissions`\n- `allow-request-wifi-permissions`\n- `allow-open-wifi-settings`\n- `allow-share-or-save-export`"
+          "markdownDescription": "Default permissions for NetWatch native mobile WiFi, network interface, traffic, and export helpers.\n#### This default permission set includes:\n\n- `allow-scan-wifi-networks`\n- `allow-detect-local-network-interfaces`\n- `allow-get-device-traffic-counters`\n- `allow-check-wifi-permissions`\n- `allow-request-wifi-permissions`\n- `allow-open-wifi-settings`\n- `allow-share-or-save-export`\n- `allow-get-installed-app-version`\n- `allow-download-android-update`\n- `allow-cancel-android-update-download`\n- `allow-install-android-update`\n- `allow-get-update-install-status`\n- `allow-open-unknown-sources-settings`"
         }
       ]
     }

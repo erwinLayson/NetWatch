@@ -47,3 +47,4 @@ See [docs/setup.md](docs/setup.md) for mobile Android/iOS build setup, Windows S
 - [REST & WebSocket API](docs/api.md)
 - [Windows Monitoring Agent](docs/agent.md)
 - [Router Integration Guide](docs/router-integration.md)
+- [Android In-App Updates](docs/android-updates.md)

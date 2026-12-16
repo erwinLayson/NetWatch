@@ -3,7 +3,8 @@
   "identifier": "com.netwatch.mobile",
   "bundle": {
     "android": {
-      "minSdkVersion": 24
+      "minSdkVersion": 24,
+      "versionCode": 1000
     }
   }
 }

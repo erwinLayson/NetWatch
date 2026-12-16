@@ -125,3 +125,72 @@ pub struct MobileExportResult {
     pub saved_path: String,
     pub shared: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledAppVersion {
+    pub version_name: String,
+    pub version_code: i64,
+    pub application_id: String,
+    pub platform: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDownloadArgs {
+    pub url: String,
+    pub expected_sha256: String,
+    pub signature: String,
+    pub version_code: i64,
+    pub min_supported_version_code: i64,
+    pub version_name: String,
+    pub mandatory: bool,
+    pub application_id: String,
+    pub platform: String,
+    pub allow_insecure: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDownloadResult {
+    pub local_path: String,
+    pub version_code: i64,
+    pub sha256: String,
+    pub byte_length: u64,
+    pub signature_verified: bool,
+    pub checksum_verified: bool,
+    pub application_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstallArgs {
+    pub local_path: String,
+    pub version_code: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstallState {
+    pub status: String,
+    pub installed_version_code: i64,
+    pub target_version_code: i64,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressEvent {
+    pub version_code: i64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub progress_percent: u32,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateBooleanResult {
+    pub cancelled: Option<bool>,
+    pub opened: Option<bool>,
+}

@@ -5,20 +5,24 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.net.Uri
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.tauri.PermissionState
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -30,12 +34,15 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 
 @InvokeArg
 class ScanArgs {
@@ -47,6 +54,26 @@ class ShareExportArgs {
     lateinit var filename: String
     lateinit var mimeType: String
     lateinit var contents: String
+}
+
+@InvokeArg
+class DownloadUpdateArgs {
+    lateinit var url: String
+    lateinit var expectedSha256: String
+    lateinit var signature: String
+    var versionCode: Long = 0
+    var minSupportedVersionCode: Long = 0
+    lateinit var versionName: String
+    var mandatory: Boolean = false
+    lateinit var applicationId: String
+    lateinit var platform: String
+    var allowInsecure: Boolean = false
+}
+
+@InvokeArg
+class InstallUpdateArgs {
+    lateinit var localPath: String
+    var versionCode: Long = 0
 }
 
 @TauriPlugin(
@@ -680,5 +707,351 @@ class NetwatchMobilePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (ex: Exception) {
             invoke.reject("Failed to export file on Android: ${ex.message ?: "unknown error"}")
         }
+    }
+
+    companion object {
+        private const val UPDATE_PREFS = "netwatch_android_updates"
+        private const val PROGRESS_EVENT = "update-progress"
+    }
+
+    private val downloadInProgress = AtomicBoolean(false)
+    private val downloadCancelled = AtomicBoolean(false)
+
+    private class UpdatePluginException(message: String, val errorCode: String) : Exception(message)
+
+    private fun updatePrefs(): SharedPreferences =
+        activity.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+
+    private fun updatesDir(): File = File(activity.filesDir, "updates").apply { mkdirs() }
+
+    @Suppress("DEPRECATION")
+    private fun installedVersionCode(): Long {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+    }
+
+    private fun emitProgress(
+        versionCode: Long,
+        downloaded: Long,
+        total: Long,
+        state: String
+    ) {
+        val percent = if (total > 0) ((downloaded * 100) / total).coerceIn(0, 100) else 0
+        val payload = JSObject().apply {
+            put("versionCode", versionCode)
+            put("downloadedBytes", downloaded)
+            put("totalBytes", total)
+            put("progressPercent", percent)
+            put("state", state)
+        }
+        activity.runOnUiThread { trigger(PROGRESS_EVENT, payload) }
+    }
+
+    private fun isAllowedUpdateUrl(url: String, allowInsecure: Boolean): Boolean {
+        return when {
+            url.startsWith("https://", ignoreCase = true) -> true
+            allowInsecure && url.startsWith("http://", ignoreCase = true) -> true
+            else -> false
+        }
+    }
+
+    @Command
+    fun getInstalledAppVersion(invoke: Invoke) {
+        try {
+            @Suppress("DEPRECATION")
+            val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+            invoke.resolve(JSObject().apply {
+                put("versionName", info.versionName ?: "")
+                put("versionCode", installedVersionCode())
+                put("applicationId", activity.packageName)
+                put("platform", "android")
+            })
+        } catch (ex: Exception) {
+            invoke.reject("Unable to read installed app version: ${ex.message ?: "unknown error"}")
+        }
+    }
+
+    @Command
+    fun downloadAndroidUpdate(invoke: Invoke) {
+        val args = invoke.parseArgs(DownloadUpdateArgs::class.java)
+        if (args.applicationId != activity.packageName) {
+            invoke.reject("Release application ID does not match the installed application.", "APPLICATION_ID_MISMATCH")
+            return
+        }
+        if (args.platform != "android") {
+            invoke.reject("Release is not an Android release.", "UNSUPPORTED_PLATFORM")
+            return
+        }
+        if (!downloadInProgress.compareAndSet(false, true)) {
+            invoke.reject("An update download is already in progress.", "DOWNLOAD_ALREADY_RUNNING")
+            return
+        }
+        downloadCancelled.set(false)
+
+        Thread {
+            var tempFile: File? = null
+            try {
+                if (!isAllowedUpdateUrl(args.url, args.allowInsecure)) {
+                    throw UpdatePluginException("Update downloads require an HTTPS URL.", "INVALID_METADATA")
+                }
+                val signatureValid = UpdateSigning.verifyReleaseSignature(
+                    args.applicationId,
+                    args.platform,
+                    args.versionCode,
+                    args.minSupportedVersionCode,
+                    args.versionName,
+                    args.mandatory,
+                    args.url,
+                    args.expectedSha256,
+                    args.signature
+                )
+                if (!signatureValid) {
+                    throw UpdatePluginException("Release signature verification failed.", "INVALID_SIGNATURE")
+                }
+
+                val outputFile = File(updatesDir(), "netwatch-update-${args.versionCode}.apk")
+                val partialFile = File(outputFile.absolutePath + ".part")
+                tempFile = partialFile
+
+                val connection = URL(args.url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Accept", "application/vnd.android.package-archive")
+
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    throw UpdatePluginException("Update server returned HTTP $status.", "DOWNLOAD_FAILED")
+                }
+                if (!isAllowedUpdateUrl(connection.url.toString(), args.allowInsecure)) {
+                    throw UpdatePluginException("Update URL redirected to an insecure endpoint.", "INVALID_METADATA")
+                }
+
+                val totalBytes = connection.contentLength.toLong().coerceAtLeast(0)
+                var downloadedBytes = 0L
+                var lastEmitAt = System.currentTimeMillis()
+                val buffer = ByteArray(64 * 1024)
+                java.io.FileOutputStream(partialFile).use { output ->
+                    connection.inputStream.use { input ->
+                        while (true) {
+                            if (downloadCancelled.get()) {
+                                throw UpdatePluginException("Update download was cancelled.", "DOWNLOAD_CANCELLED")
+                            }
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read.toLong()
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitAt >= 200) {
+                                emitProgress(args.versionCode, downloadedBytes, totalBytes, "downloading")
+                                lastEmitAt = now
+                            }
+                        }
+                    }
+                }
+
+                emitProgress(args.versionCode, downloadedBytes, totalBytes, "verifying")
+                val actualHash = UpdateSigning.sha256Hex(partialFile)
+                if (!actualHash.equals(args.expectedSha256, ignoreCase = true)) {
+                    throw UpdatePluginException("APK SHA-256 checksum does not match the signed release.", "INVALID_CHECKSUM")
+                }
+
+                if (outputFile.exists() && !outputFile.delete()) {
+                    throw UpdatePluginException("Unable to replace a previously downloaded APK.", "DOWNLOAD_FAILED")
+                }
+                if (!partialFile.renameTo(outputFile)) {
+                    throw UpdatePluginException("Unable to finalize the downloaded APK.", "DOWNLOAD_FAILED")
+                }
+                tempFile = null
+
+                updatePrefs().edit()
+                    .putString("expected_sha256_${args.versionCode}", actualHash)
+                    .putLong("pending_version_code", args.versionCode)
+                    .putString("pending_apk_path", outputFile.absolutePath)
+                    .putString("install_status", "awaiting_installer")
+                    .apply()
+
+                emitProgress(args.versionCode, downloadedBytes, totalBytes, "completed")
+                activity.runOnUiThread {
+                    invoke.resolve(JSObject().apply {
+                        put("localPath", outputFile.absolutePath)
+                        put("versionCode", args.versionCode)
+                        put("sha256", actualHash)
+                        put("byteLength", downloadedBytes)
+                        put("signatureVerified", true)
+                        put("checksumVerified", true)
+                        put("applicationId", args.applicationId)
+                    })
+                }
+            } catch (ex: Exception) {
+                tempFile?.delete()
+                if (downloadCancelled.get()) {
+                    emitProgress(0, 0, 0, "cancelled")
+                }
+                val code = if (ex is UpdatePluginException) ex.errorCode else "DOWNLOAD_FAILED"
+                activity.runOnUiThread {
+                    invoke.reject(ex.message ?: "Update download failed.", code, ex)
+                }
+            } finally {
+                downloadInProgress.set(false)
+            }
+        }.start()
+    }
+
+    @Command
+    fun cancelAndroidUpdateDownload(invoke: Invoke) {
+        val wasRunning = downloadInProgress.get()
+        if (wasRunning) {
+            downloadCancelled.set(true)
+            emitProgress(0, 0, 0, "cancelled")
+        }
+        invoke.resolve(JSObject().apply { put("cancelled", wasRunning) })
+    }
+
+    @Command
+    fun installAndroidUpdate(invoke: Invoke) {
+        val args = invoke.parseArgs(InstallUpdateArgs::class.java)
+        try {
+            val file = File(args.localPath)
+            val allowedRoot = updatesDir().canonicalPath
+            if (!file.exists() || !file.canonicalPath.startsWith(allowedRoot + File.separator)) {
+                throw UpdatePluginException("Downloaded package was not found in the app update directory.", "INSTALL_FAILED")
+            }
+            val prefs = updatePrefs()
+            val expectedHash = prefs.getString("expected_sha256_${args.versionCode}", null)
+            if (expectedHash.isNullOrBlank()) {
+                throw UpdatePluginException("Package verification record is missing. Download the update again.", "INVALID_CHECKSUM")
+            }
+            if (!UpdateSigning.sha256Hex(file).equals(expectedHash, ignoreCase = true)) {
+                throw UpdatePluginException("Downloaded package failed SHA-256 re-verification.", "INVALID_CHECKSUM")
+            }
+            if (installedVersionCode() >= args.versionCode) {
+                prefs.edit().putString("install_status", "installed").apply()
+                invoke.resolve(JSObject().apply {
+                    put("status", "installed")
+                    put("installedVersionCode", installedVersionCode())
+                    put("targetVersionCode", args.versionCode)
+                    put("message", "Update is already installed.")
+                })
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !activity.packageManager.canRequestPackageInstalls()
+            ) {
+                prefs.edit().putString("install_status", "unknown_sources_required").apply()
+                invoke.resolve(JSObject().apply {
+                    put("status", "unknown_sources_required")
+                    put("installedVersionCode", installedVersionCode())
+                    put("targetVersionCode", args.versionCode)
+                    put("message", "Allow installing unknown apps for NetWatch in Android settings, then retry.")
+                })
+                return
+            }
+
+            prefs.edit()
+                .putLong("pending_version_code", args.versionCode)
+                .putString("install_status", "awaiting_installer")
+                .apply()
+
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.netwatch.fileprovider",
+                file
+            )
+            val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            }
+            startActivityForResult(invoke, installIntent, "onInstallPackageResult")
+        } catch (ex: Exception) {
+            val code = if (ex is UpdatePluginException) ex.errorCode else "INSTALL_FAILED"
+            invoke.reject(ex.message ?: "Unable to start the Android package installer.", code, ex)
+        }
+    }
+
+    @ActivityCallback
+    private fun onInstallPackageResult(invoke: Invoke, result: ActivityResult) {
+        val installed = result.resultCode == Activity.RESULT_OK
+        val target = updatePrefs().getLong("pending_version_code", 0)
+        updatePrefs().edit()
+            .putString("install_status", if (installed) "installed" else "cancelled")
+            .apply()
+        invoke.resolve(JSObject().apply {
+            put("status", if (installed) "installed" else "cancelled")
+            put("installedVersionCode", installedVersionCode())
+            put("targetVersionCode", target)
+            put(
+                "message",
+                if (installed) "Update installed successfully." else "Installation was cancelled or rejected."
+            )
+        })
+    }
+
+    @Command
+    fun getUpdateInstallStatus(invoke: Invoke) {
+        try {
+            val prefs = updatePrefs()
+            val target = prefs.getLong("pending_version_code", 0)
+            val installed = installedVersionCode()
+            val storedStatus = prefs.getString("install_status", "idle") ?: "idle"
+            val status = when {
+                target > 0 && installed >= target -> "installed"
+                target > 0 && storedStatus == "installed" -> "cancelled"
+                else -> storedStatus
+            }
+            val message = when (status) {
+                "installed" -> "Update installed successfully."
+                "awaiting_installer" -> "Waiting for your approval in the Android package installer."
+                "unknown_sources_required" -> "Allow installing unknown apps for NetWatch, then retry."
+                "cancelled" -> "Installation was cancelled or rejected."
+                else -> "No update installation is pending."
+            }
+            invoke.resolve(JSObject().apply {
+                put("status", status)
+                put("installedVersionCode", installed)
+                put("targetVersionCode", target)
+                put("message", message)
+            })
+        } catch (ex: Exception) {
+            invoke.reject("Unable to read update installation status: ${ex.message ?: "unknown error"}")
+        }
+    }
+
+    @Command
+    fun openUnknownSourcesSettings(invoke: Invoke) {
+        val opened = try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${activity.packageName}")
+                )
+            } else {
+                Intent(Settings.ACTION_SECURITY_SETTINGS)
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${activity.packageName}")
+                )
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+        invoke.resolve(JSObject().apply { put("opened", opened) })
     }
 }

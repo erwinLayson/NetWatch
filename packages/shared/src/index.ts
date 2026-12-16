@@ -5,4 +5,6 @@ export * from './utils/mac.js';
 export * from './utils/oui.js';
 export * from './utils/subnet.js';
 export * from './utils/routerBanner.js';
+export * from './utils/updateVersion.js';
+export * from './utils/updateSignature.js';
 export * from './protocols/mw301r/index.js';

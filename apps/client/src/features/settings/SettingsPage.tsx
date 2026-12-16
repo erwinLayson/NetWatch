@@ -12,6 +12,7 @@ import {
 } from './components/NetworkRouterSettingsForm';
 import { AgentBackupSection, type AgentInstanceRow } from './components/AgentBackupSection';
 import { RuntimeModeSettingsCard } from './components/RuntimeModeSettingsCard';
+import { UpdateSettingsCard } from './components/UpdateSettingsCard';
 
 export function SettingsPage() {
   const [monitoring, setMonitoring] = useState<MonitoringSettingsValue | null>(null);
@@ -54,6 +55,8 @@ export function SettingsPage() {
       />
 
       <RuntimeModeSettingsCard onModeChanged={() => void loadSettings()} />
+
+      <UpdateSettingsCard />
 
       {error ? (
         <div

@@ -9,4 +9,10 @@ permissions = [
   "allow-request-wifi-permissions",
   "allow-open-wifi-settings",
   "allow-share-or-save-export",
+  "allow-get-installed-app-version",
+  "allow-download-android-update",
+  "allow-cancel-android-update-download",
+  "allow-install-android-update",
+  "allow-get-update-install-status",
+  "allow-open-unknown-sources-settings",
 ]

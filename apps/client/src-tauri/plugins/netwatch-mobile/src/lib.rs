@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{
     plugin::{Builder, TauriPlugin},
     Manager, Runtime,
@@ -111,6 +113,122 @@ async fn share_or_save_export<R: Runtime>(
         .map_err(|e| e.to_string())
 }
 
+static UPDATE_DOWNLOAD_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+async fn get_installed_app_version<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> std::result::Result<Option<InstalledAppVersion>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .get_installed_app_version()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Installed version task failed: {e}"))?
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn download_android_update<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    url: String,
+    expected_sha256: String,
+    signature: String,
+    version_code: i64,
+    min_supported_version_code: i64,
+    version_name: String,
+    mandatory: bool,
+    application_id: String,
+    platform: String,
+    allow_insecure: bool,
+) -> std::result::Result<UpdateDownloadResult, String> {
+    if UPDATE_DOWNLOAD_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An update download is already in progress.".into());
+    }
+
+    let args = UpdateDownloadArgs {
+        url,
+        expected_sha256,
+        signature,
+        version_code,
+        min_supported_version_code,
+        version_name,
+        mandatory,
+        application_id,
+        platform,
+        allow_insecure,
+    };
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .download_android_update(args)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    UPDATE_DOWNLOAD_IN_FLIGHT.store(false, Ordering::SeqCst);
+    joined.map_err(|e| format!("Update download task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn cancel_android_update_download<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> std::result::Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .cancel_android_update_download()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Update download cancellation task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn install_android_update<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    local_path: String,
+    version_code: i64,
+) -> std::result::Result<UpdateInstallState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .install_android_update(UpdateInstallArgs {
+                local_path,
+                version_code,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Update installation task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn get_update_install_status<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> std::result::Result<UpdateInstallState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .get_update_install_status()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Install status task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn open_unknown_sources_settings<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> std::result::Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.netwatch_mobile()
+            .open_unknown_sources_settings()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("Unknown sources settings task failed: {e}"))?
+}
+
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("netwatch-mobile")
         .invoke_handler(tauri::generate_handler![
@@ -121,6 +239,12 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             request_wifi_permissions,
             open_wifi_settings,
             share_or_save_export,
+            get_installed_app_version,
+            download_android_update,
+            cancel_android_update_download,
+            install_android_update,
+            get_update_install_status,
+            open_unknown_sources_settings,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

@@ -6,6 +6,12 @@ const COMMANDS: &[&str] = &[
     "request_wifi_permissions",
     "open_wifi_settings",
     "share_or_save_export",
+    "get_installed_app_version",
+    "download_android_update",
+    "cancel_android_update_download",
+    "install_android_update",
+    "get_update_install_status",
+    "open_unknown_sources_settings",
 ];
 
 fn main() {

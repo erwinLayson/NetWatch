@@ -2,8 +2,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 
 use crate::models::{
-    LocalNetworkInterface, MobileExportRequest, MobileExportResult, MobileTrafficCounters,
-    WifiPermissionStatus, WifiScanResult, WifiScanStatus,
+    InstalledAppVersion, LocalNetworkInterface, MobileExportRequest, MobileExportResult,
+    MobileTrafficCounters, UpdateDownloadArgs, UpdateDownloadResult, UpdateInstallArgs,
+    UpdateInstallState, WifiPermissionStatus, WifiScanResult, WifiScanStatus,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -77,5 +78,34 @@ impl<R: Runtime> NetwatchMobile<R> {
 
     pub fn share_or_save_export(&self, _req: MobileExportRequest) -> Result<MobileExportResult> {
         Err(Error::Message("Mobile export plugin is inactive on desktop.".into()))
+    }
+
+    pub fn get_installed_app_version(&self) -> Result<Option<InstalledAppVersion>> {
+        Ok(None)
+    }
+
+    pub fn download_android_update(&self, _args: UpdateDownloadArgs) -> Result<UpdateDownloadResult> {
+        Err(Error::Message("Android OTA updates are only available on Android.".into()))
+    }
+
+    pub fn cancel_android_update_download(&self) -> Result<bool> {
+        Ok(false)
+    }
+
+    pub fn install_android_update(&self, _args: UpdateInstallArgs) -> Result<UpdateInstallState> {
+        Err(Error::Message("Android OTA updates are only available on Android.".into()))
+    }
+
+    pub fn get_update_install_status(&self) -> Result<UpdateInstallState> {
+        Ok(UpdateInstallState {
+            status: "idle".into(),
+            installed_version_code: 0,
+            target_version_code: 0,
+            message: Some("Android OTA updates are only available on Android.".into()),
+        })
+    }
+
+    pub fn open_unknown_sources_settings(&self) -> Result<bool> {
+        Ok(false)
     }
 }

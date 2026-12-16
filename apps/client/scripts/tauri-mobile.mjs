@@ -58,7 +58,9 @@ if (isWindows) {
     const fallbackJdk = findSupportedWindowsJdk();
     if (fallbackJdk) {
       env.JAVA_HOME = fallbackJdk;
-      env.PATH = `${path.join(fallbackJdk, 'bin')}${pathSep}${env.PATH ?? ''}`;
+      const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+      env[pathKey] = `${path.join(fallbackJdk, 'bin')}${pathSep}${env[pathKey] ?? ''}`;
+      env.PATH = env[pathKey];
     }
   }
 
